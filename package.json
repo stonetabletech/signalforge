@@ -1,0 +1,24 @@
+{
+  "name": "signalforge",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SignalForge - free, open-source, AI-assisted AV/lighting/IT system design, schematics and documentation, in the browser.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @signalforge/web",
+    "build": "npm run build -w @signalforge/web",
+    "preview": "npm run preview -w @signalforge/web",
+    "typecheck": "npm run typecheck -w @signalforge/core && npm run typecheck -w @signalforge/web",
+    "test": "npm run test -w @signalforge/core"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

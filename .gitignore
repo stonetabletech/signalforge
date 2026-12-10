@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+# Data from the old local-server version (projects and possibly an API key) - never commit.
+data/
+# Personal Claude Code settings
+.claude/settings.local.json
+# Claude Code workspace settings
+.claude/

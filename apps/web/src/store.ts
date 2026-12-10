@@ -6,10 +6,12 @@
 import { create } from 'zustand';
 import { produce, setAutoFreeze } from 'immer';
 import {
-  addDevice, connectPorts, createProject, ensureModel, getCategory, migrateProject, modelKey, newId, nextDeviceTag, removeCable, removeDevice,
+  addDevice, connectPorts, createProject, ensureModel, getCategory, mergeProjects, migrateProject, modelKey, newId, nextDeviceTag, removeCable, removeDevice,
   resolveCategoryId, validateCable, type AddDeviceOptions, type AiAnalysis, type DeviceModel, type Id, type Project, type SignalFamily,
 } from '@signalforge/core';
 import { api, ApiError, splitSerial, type Job, type ProjectSummary, type PublicSettings } from './api';
+import { cloudState, startCloud, type CloudState } from './backend/sync';
+import { syncDb } from './backend/storage';
 
 setAutoFreeze(false);
 
@@ -48,6 +50,10 @@ interface Dialogs {
   photoId?: { cableId?: Id };
   projects?: boolean;
   rack3d?: Id;
+  /** Cloud sync: sign in / account. */
+  account?: boolean;
+  /** Sharing a project (its id). */
+  share?: Id;
 }
 
 interface State {
@@ -74,6 +80,9 @@ interface State {
   chatOpen: boolean;
   dialogs: Dialogs;
   focus: { deviceIds: Id[]; nonce: number } | null;
+  cloud: CloudState;
+  /** Goes up whenever cloud sync downloads photos. */
+  uploadsVersion: number;
 
   init(): Promise<void>;
   loadProjectList(): Promise<void>;
@@ -82,6 +91,8 @@ interface State {
   importProject(raw: unknown): Promise<void>;
   update(recipe: (p: Project) => void, opts?: { coalesce?: string; noUndo?: boolean }): void;
   updateEverywhere(recipe: (p: Project) => void): void;
+  /** The open project changed in the cloud: combine with the edits here (relative to `base`) and save. */
+  applyRemote(next: Project, base: Project | undefined): void;
   undo(): void;
   redo(): void;
   setView(v: ViewId): void;
@@ -135,6 +146,8 @@ export const useStore = create<State>()((set, get) => ({
   chatOpen: false,
   dialogs: {},
   focus: null,
+  cloud: cloudState(),
+  uploadsVersion: 0,
 
   init() {
     // Runs once per page, even though React StrictMode calls effects twice in development
@@ -152,6 +165,7 @@ export const useStore = create<State>()((set, get) => ({
         return;
       }
       if (!pollTimer) pollTimer = setInterval(() => void pollJobs(), 2000);
+      startSync();
       window.addEventListener('beforeunload', (e) => {
         if (get().saveState === 'dirty' || get().saveState === 'saving') {
           void flushSave();
@@ -176,7 +190,7 @@ export const useStore = create<State>()((set, get) => ({
     localStorage.setItem('sf:lastProject', p.id);
     set({ project: p, past: [], future: [], selection: { devices: [], cables: [] }, saveState: 'saved', analysis: (p.extensions?.lastAnalysis as AiAnalysis) ?? null });
     // Resume polling research that was running when the page was closed.
-    for (const m of Object.values(p.models)) if (m.research?.status === 'pending' && m.research.jobId) get().trackJob({ id: m.research.jobId, kind: 'research', title: m.model, status: 'running', progress: [], createdAt: '', updatedAt: '', meta: { placeholder: m.id } });
+    for (const m of Object.values(p.models)) if (m.research?.status === 'pending' && m.research.jobId && (!m.research.by || m.research.by === browserId())) get().trackJob({ id: m.research.jobId, kind: 'research', title: m.model, status: 'running', progress: [], createdAt: '', updatedAt: '', meta: { placeholder: m.id } });
   },
 
   async newProject(name, venue) {
@@ -217,6 +231,22 @@ export const useStore = create<State>()((set, get) => ({
       future: opts.noUndo ? get().future : [],
       lastCoalesce: opts.coalesce ? { key: opts.coalesce, at: now } : undefined,
     });
+    scheduleSave();
+  },
+
+  applyRemote(next, base) {
+    const { project, past, future, selection } = get();
+    if (!project || project.id !== next.id) return;
+    const merge = (s: Project) => mergeProjects(base, s, next);
+    const merged = merge(project);
+    set({
+      project: merged,
+      past: past.map(merge),
+      future: future.map(merge),
+      selection: { devices: selection.devices.filter((id) => merged.devices[id]), cables: selection.cables.filter((id) => merged.cables[id]) },
+      analysis: (merged.extensions?.lastAnalysis as AiAnalysis | undefined) ?? get().analysis,
+    });
+    // Always save, so browser storage has the combined copy (sync skips uploading it if it equals the cloud's).
     scheduleSave();
   },
 
@@ -313,7 +343,7 @@ export const useStore = create<State>()((set, get) => ({
     if (existing && !req.modelId) return existing.id;
     const job = await api.research({ query: req.query, notes: req.notes, imageIds: req.imageIds, custom: req.custom, category: req.category });
     const placeholder: DeviceModel = req.modelId && p.models[req.modelId]
-      ? { ...p.models[req.modelId], research: { ...(p.models[req.modelId].research ?? {}), status: 'pending', jobId: job.id, query: req.query } }
+      ? { ...p.models[req.modelId], research: { ...(p.models[req.modelId].research ?? {}), status: 'pending', jobId: job.id, query: req.query, by: browserId() } }
       : {
           id: `pending_${job.id}`,
           manufacturer: '', // filled in by research; meanwhile the typed text stands in as the model name
@@ -321,7 +351,7 @@ export const useStore = create<State>()((set, get) => ({
           category: req.category ?? resolveCategoryId(req.query),
           ports: [],
           origin: 'ai',
-          research: { status: 'pending', jobId: job.id, query: req.query },
+          research: { status: 'pending', jobId: job.id, query: req.query, by: browserId() },
         };
     get().updateEverywhere((d) => {
       d.models[placeholder.id] = placeholder;
@@ -476,3 +506,78 @@ function onJobFinished(job: Job) {
 // ------------------------------------------------------------------ selectors
 
 export const useProject = () => useStore((s) => s.project);
+
+// ------------------------------------------------------------------ cloud sync
+
+/** A random id for this browser (research placeholders record which browser is running them). */
+function browserId(): string {
+  let id = localStorage.getItem('sf:browserId');
+  if (!id) {
+    id = newId('br');
+    localStorage.setItem('sf:browserId', id);
+  }
+  return id;
+}
+
+const isEmptyProject = (p: Project) => !Object.keys(p.devices).length && !Object.keys(p.cables).length && !Object.keys(p.racks).length && !Object.keys(p.models).length;
+
+function startSync() {
+  void startCloud({
+    state: (cloud) => {
+      const before = useStore.getState().cloud;
+      useStore.setState({ cloud });
+      // Opened an invite link while signed out: show the sign-in box straight away.
+      if (cloud.joinPending && !before.joinPending && !cloud.user) useStore.getState().openDialog('account', true);
+    },
+    openProjectId: () => useStore.getState().project?.id,
+    isOpenUnsaved: () => ['dirty', 'saving'].includes(useStore.getState().saveState),
+    applyRemote: (next, base) => useStore.getState().applyRemote(next, base),
+    projectGone: (id) => void projectGone(id),
+    projectRenamed: (oldId, nextId) => {
+      const s = useStore.getState();
+      if (s.project?.id !== oldId) return;
+      const fix = (p: Project) => ({ ...p, id: nextId });
+      useStore.setState({ project: fix(s.project), past: s.past.map(fix), future: s.future.map(fix) });
+      localStorage.setItem('sf:lastProject', nextId);
+      scheduleSave();
+      void s.loadProjectList();
+    },
+    openProject: (id) => {
+      const s = useStore.getState();
+      void s.loadProjectList().then(() => s.openProject(id));
+    },
+    listChanged: (firstDownload) => void listChanged(firstDownload),
+    libraryChanged: () => void useStore.getState().refreshLibrary(),
+    uploadsChanged: () => useStore.setState({ uploadsVersion: useStore.getState().uploadsVersion + 1 }),
+    toast: (text, kind) => useStore.getState().toast(text, kind),
+  });
+}
+
+async function listChanged(firstDownload: boolean) {
+  const s = useStore.getState();
+  await s.loadProjectList();
+  // A new computer starts with an empty project; once the cloud's projects arrive, open the latest of those instead.
+  const cur = useStore.getState().project;
+  if (!firstDownload || !cur || !isEmptyProject(cur) || useStore.getState().cloud.projects[cur.id]) return;
+  const other = useStore.getState().projectList.find((p) => p.id !== cur.id);
+  if (!other) return;
+  clearTimeout(saveTimer);
+  useStore.setState({ saveState: 'saved' });
+  await s.openProject(other.id);
+  await syncDb.removeProject(cur.id);
+  await s.loadProjectList();
+}
+
+async function projectGone(id: Id) {
+  const s = useStore.getState();
+  const name = s.projectList.find((p) => p.id === id)?.name ?? s.project?.name ?? 'The project';
+  await s.loadProjectList();
+  if (useStore.getState().project?.id !== id) return;
+  // Don't save it back: it was deleted for everyone, or this person was removed from it.
+  clearTimeout(saveTimer);
+  useStore.setState({ saveState: 'saved' });
+  const next = useStore.getState().projectList.find((p) => p.id !== id);
+  if (next) await s.openProject(next.id);
+  else await s.newProject('My church AV system', '');
+  s.toast(`"${name}" was deleted by its owner, or you were removed from it. A copy is in Projects → Recently deleted.`, 'warn');
+}

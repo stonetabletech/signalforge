@@ -13,9 +13,12 @@
     "build": "npm run build -w @signalforge/web",
     "preview": "npm run preview -w @signalforge/web",
     "typecheck": "npm run typecheck -w @signalforge/core && npm run typecheck -w @signalforge/web",
-    "test": "npm run test -w @signalforge/core"
+    "test": "npm run test -w @signalforge/core && npm run test:db",
+    "test:db": "node supabase/tests/rules.test.mjs",
+    "cloud:stand-in": "node supabase/dev/stand-in.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16",
     "typescript": "5.9.3"
   },
   "engines": {

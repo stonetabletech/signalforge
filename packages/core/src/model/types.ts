@@ -132,6 +132,8 @@ export interface ResearchInfo {
   status: 'pending' | 'done' | 'failed';
   jobId?: Id;
   query?: string;
+  /** The browser running a pending research (only that browser restarts it if the page was closed). */
+  by?: string;
   researchedAt?: ISODate;
   aiModel?: string;
   warnings?: string[];

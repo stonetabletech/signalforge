@@ -6,7 +6,8 @@
 packages/core     Pure TypeScript domain model - no UI, no network. Runs in the browser and in tests.
   model/          Types: DeviceModel (a product), DeviceInstance (a unit you own), Cable, Zone, Rack, Bundle, Project
   catalog/        Signals, connectors (+ mating rules), cable types, device categories
-  project/        Create/migrate projects, edit operations (addDevice, connectPorts...), numbering
+  project/        Create/migrate projects, edit operations (addDevice, connectPorts...), numbering,
+                  three-way merge + repair for cloud sync (merge.ts)
   validation/     validateProject -> Issue[] (live design checks)
   analysis/       adviseDesign -> Suggestion[] (rule-based advice)
   reports/        Every document as a ReportTable; power/heat/weight tree
@@ -15,13 +16,20 @@ packages/core     Pure TypeScript domain model - no UI, no network. Runs in the 
 apps/web          React + Vite static website. Zustand store with undo, React Flow schematic, views, exporters
   src/api.ts      The one interface the screens use for storage, jobs and AI
   src/backend/    What a server would do, running in the page:
-    storage.ts    IndexedDB: projects, rolling backups, device library, photos/PDFs, recently deleted; project and backup files
+    storage.ts    IndexedDB: projects, rolling backups, device library, photos/PDFs, recently deleted, sync bookkeeping;
+                  project and backup files; onLocalChange events for sync
+    cloud.ts      Supabase client (loaded only when cloud sync is configured): Google sign-in, database calls, files
+    sync.ts       The sync engine: projects, library and photos between IndexedDB and Supabase; sharing
     config.ts     AI settings and the Gemini key (localStorage, this browser only)
     jobs.ts       In-page background queue for research and the system review (2 at a time)
     ai/           Gemini client and the AI features (research, vision, list parsing, review, assistant)
+supabase
+  migrations/     The cloud database: tables, row-level security, the functions the app calls, the photo bucket
+  tests/          Tests of those rules in PGlite (Postgres in WebAssembly), run by npm test
+  dev/            stand-in.mjs: a local stand-in for Supabase, for testing sync without an account
 ```
 
-There is no server. SignalForge is a static site (GitHub Pages): every user's projects live in their own browser, and the AI calls go from the page straight to Google Gemini with the user's own free key.
+SignalForge is a static site (GitHub Pages) with no server of its own. Every user's projects live in their own browser, and the AI calls go from the page straight to Google Gemini with the user's own free key. Optional cloud sync adds a Supabase project (see [Cloud sync](#cloud-sync)), which the page also talks to directly.
 
 ### The project file is the single source of truth
 
@@ -60,6 +68,36 @@ Common details:
 - **Testing:** building with `VITE_GEMINI_BASE` points the client (and the CSP) at another address, e.g. a local stand-in server that checks request shapes.
 - **Other providers:** the rest of the app only sees `generate` / `generateJson` / `submitLoop` and the neutral `ChatMessage` transcript. Another provider (Claude, a local Ollama model) means writing an equivalent of `gemini.ts` and the `toContents` conversion in `chat.ts`.
 
+## Cloud sync
+
+Optional, and only built in when `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are set; otherwise `@supabase/supabase-js` is never even loaded. Setup for whoever hosts the site: [docs/CLOUD-SYNC.md](docs/CLOUD-SYNC.md).
+
+**Local first.** IndexedDB stays the working copy, and every screen keeps reading and writing it as before. `storage.ts` emits a `LocalChange` for each save or delete, and `sync.ts` sends it to the cloud a moment later. A sync round also runs on sign-in, when the page regains focus or comes back online, every 30 seconds while the page is visible, and straight away when Supabase Realtime reports that a project or its member list changed. Each round sends deletions, lists the projects in the cloud, downloads what changed, uploads what changed here, then syncs the device library and the photos. Rounds never overlap. A network failure only sets the status to Offline, and everything is retried on the next round.
+
+**Projects** are rows of `projects` (`data` is the whole `Project` JSON) with a `version` number. The app never writes tables directly: it calls `save_project(id, data, base_version)`, which saves only if the version still matches and otherwise answers `conflict` with the current copy. For each project the browser keeps the last version and copy it synced (`p:<id>` in the `sync` store), which is the common base for a three-way merge:
+
+- `mergeProjects(base, local, remote)` in `packages/core/src/project/merge.ts` merges objects key by key. Arrays and plain values are taken whole from whichever side changed them, and if both did, this browser's side wins. Devices, cables, zones and racks are maps keyed by id, so two people editing different devices, or different fields of one device, never clash.
+- `repairProject` then fixes what a merge can break, such as a cable added to a device someone else deleted, or a model snapshot that is still in use.
+- For the open project, `store.applyRemote` merges the current state and also rebases the undo and redo history, so Ctrl+Z still works on your own changes. The project being edited is not uploaded until its pending save has been written.
+
+Other answers from `save_project`: `forbidden` (the id belongs to a project this person is not on, e.g. an imported file: it is saved as a new project with a fresh id) and `deleted` (the owner deleted it: the local copy goes to Recently deleted).
+
+**Sharing.** `project_members` lists who is on each project (owner or editor). `create_invite` (owner only) makes a random 64-hex token that is valid for 14 days and can be used several times; `accept_invite` adds the caller as an editor. Invite links are `<site>/?join=<token>`: the token is moved to sessionStorage straight away, and the page asks the person to sign in first if needed. Removing a member, or the owner deleting the project, makes the project disappear from that person's list, so their next round moves the local copy to Recently deleted with a note. A project you own that has disappeared from the cloud (e.g. the database was replaced) is uploaded again instead, along with its photos and your library.
+
+**Device library.** It is synced per person in `library` rows, where the newest `client_updated_at` wins (`push_library`). The browser pulls rows changed since a `server_seq` cursor and marks local edits as dirty (`libdirty:<id>`) until they are sent.
+
+**Photos and PDFs** go to the private Storage bucket `uploads`, at `p/<projectId>/<uploadId>` for the people on that project, or `u/<userId>/<uploadId>` for the library. Each file gets a random id when it is added and is never changed afterwards, so files are only ever added, never overwritten. The sync engine uploads the files a project uses that this browser has, and downloads the ones it is missing (`up:<path>` remembers what is done).
+
+**Security.** The publishable key is public, so all protection is in the database: every table has row-level security, `anon` has no access at all, and signed-in users can only `select` their own rows; every change goes through the `security definer` functions above, which check membership and enforce limits (10 MB per project, 500 projects per owner, 5000 library models, 20 open invites per project). Storage policies use the same membership check. The build refuses a secret or `service_role` key. The CSP's `connect-src` adds only the Supabase origin (https and wss), and sign-in uses Google OAuth with PKCE through Supabase Auth.
+
+**Shared computers.** The bookkeeping records which account synced each project, so a second person signing in on the same browser does not upload the first person's projects. **Sign out and remove from this browser** clears IndexedDB, the Gemini key and the session, but only once everything has synced. AI research placeholders record the browser that started them (`research.by`), and only that browser resumes them.
+
+**Testing.**
+
+- `npm run test:db` runs `supabase/tests/rules.test.mjs` against the migrations in PGlite, with the Supabase parts they use stubbed. It checks access rules, invites, conflicts, deletion, limits, and that the migration can be run again.
+- `npm run cloud:stand-in` serves a stand-in Supabase on http://127.0.0.1:5198, with sign-in as one of two made-up users, the REST/RPC and Storage calls SignalForge uses, and the real migrations in memory. Build with `VITE_SUPABASE_URL=http://127.0.0.1:5198 VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test` and open the preview in two browsers, or on two origins such as localhost:5178 and localhost:5179, to act as two computers.
+- The stand-in has no Realtime, so the app falls back to checking every 30 seconds; focusing the window triggers a round straight away.
+
 ## Publishing
 
 - `.github/workflows/deploy.yml` runs on every push to `main`: `npm ci`, typecheck, tests, then `npm run build` with `BASE_PATH=/<repository>/`, and deploys `apps/web/dist` to GitHub Pages.
@@ -87,4 +125,4 @@ Common details:
 | Mobile field apps, offline viewer | The site is already an installable PWA. The core package is UI-free and the project is one JSON file, so a React Native viewer can reuse `core` unchanged. |
 | Device control / GUI builder | Control signals (RS-232, IP control, GPIO) exist. Browsers cannot open TCP/serial sockets freely, so a runner needs a small local helper (or Web Serial for RS-232), with panels as another extension. |
 | DWG/DXF, Visio, Revit/IFC, GDTF/MVR import/export | Exporters sit beside `lib/export.ts`; importers produce `normalizeDeviceSpec` inputs and `connectPorts` calls. |
-| Cloud sync / multi-user | `api.ts` is the seam: point its project and library calls at a hosted database (e.g. Supabase, Firebase, or the user's own Google Drive) as well as IndexedDB, and add sign-in. Projects already carry ids and `updatedAt` timestamps for merging, and backup files already merge by newest copy. |
+| Finer sharing (view-only, comments, presence) | Add a `viewer` role to `project_members` and the `save_project` check, and Realtime presence on the channel in `cloud.ts`. |

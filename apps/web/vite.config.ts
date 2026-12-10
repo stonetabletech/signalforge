@@ -6,20 +6,31 @@ import { VitePWA } from 'vite-plugin-pwa';
  * SignalForge is a static website: everything runs in the browser.
  * - BASE_PATH: the sub-path it is served from (GitHub Pages: /<repository>/).
  * - VITE_GEMINI_BASE: point the AI at a stand-in Gemini server for testing.
+ * - VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY: the cloud sync project
+ *   (apps/web/.env.production). Without them, cloud sync is simply not offered.
  */
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const base = process.env.BASE_PATH || '/';
   const geminiOrigin = env.VITE_GEMINI_BASE ? new URL(env.VITE_GEMINI_BASE).origin : '';
+  let cloud = '';
+  if (env.VITE_SUPABASE_URL) {
+    const u = new URL(env.VITE_SUPABASE_URL);
+    if (/^sb_secret_/.test(env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '') || /service_role/.test(atobSafe(env.VITE_SUPABASE_PUBLISHABLE_KEY?.split('.')[1]))) {
+      throw new Error('VITE_SUPABASE_PUBLISHABLE_KEY is a SECRET key. Use the publishable (or anon) key - the secret key must never be put in a website.');
+    }
+    cloud = ` ${u.origin} ${u.protocol === 'https:' ? 'wss' : 'ws'}://${u.host}`;
+  }
 
-  // The page may only talk to itself and Google Gemini, so a stray script could never send the key elsewhere.
+  // The page may only talk to itself, Google Gemini and (if set up) its own cloud sync project,
+  // so a stray script could never send the key or a project anywhere else.
   const csp = [
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    `connect-src 'self' data: blob: https://generativelanguage.googleapis.com${geminiOrigin ? ` ${geminiOrigin}` : ''}`,
+    `connect-src 'self' data: blob: https://generativelanguage.googleapis.com${geminiOrigin ? ` ${geminiOrigin}` : ''}${cloud}`,
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
     "object-src 'none'",
@@ -66,3 +77,11 @@ export default defineConfig(({ mode }) => {
     build: { chunkSizeWarningLimit: 5000, sourcemap: false },
   };
 });
+
+function atobSafe(s?: string): string {
+  try {
+    return s ? Buffer.from(s, 'base64').toString('utf8') : '';
+  } catch {
+    return '';
+  }
+}

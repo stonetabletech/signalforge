@@ -19,6 +19,7 @@ import { AddDeviceDialog } from './components/AddDeviceDialog';
 import { CustomDeviceBuilder } from './components/CustomDeviceBuilder';
 import { ImportBomDialog, PhotoIdentifyDialog, ProjectsDialog, SettingsDialog } from './components/Dialogs';
 import { Rack3D } from './components/Rack3D';
+import { AccountDialog, CloudButton, ShareButton, ShareDialog } from './components/CloudDialogs';
 
 const VIEWS: { id: ViewId; name: string; icon: typeof Network }[] = [
   { id: 'schematic', name: 'Schematic', icon: Network },
@@ -97,6 +98,7 @@ export function App() {
           {saveState === 'saved' ? <CheckCircle2 size={13} /> : saveState === 'error' ? <CircleAlert size={13} /> : <Loader2 size={13} className="spin" />}
           {saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Save failed' : 'Saving…'}
         </span>
+        <ShareButton />
         <button className="icon" disabled={!past} onClick={undo} title="Undo (Ctrl+Z)">
           <Undo2 size={16} />
         </button>
@@ -132,6 +134,7 @@ export function App() {
         <button className="icon" onClick={() => openDialog('settings', true)} title="Settings">
           <Settings size={16} />
         </button>
+        <CloudButton />
       </header>
 
       <div className="main">
@@ -165,6 +168,8 @@ export function App() {
       {dialogs.importBom && <ImportBomDialog />}
       {dialogs.photoId && <PhotoIdentifyDialog />}
       {dialogs.projects && <ProjectsDialog />}
+      {dialogs.account && <AccountDialog />}
+      {dialogs.share && <ShareDialog projectId={dialogs.share} />}
       {dialogs.rack3d && <Rack3D />}
     </div>
   );

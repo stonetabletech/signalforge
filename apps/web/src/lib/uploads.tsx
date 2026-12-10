@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { cachedUploadUrl, uploadObjectUrl } from '../backend/storage';
+import { useStore } from '../store';
 
 /** The stored-upload id behind a photo URL (`upload:<id>`), if it is one. */
 export function uploadId(url: string | undefined): string | undefined {
@@ -13,6 +14,8 @@ export function uploadId(url: string | undefined): string | undefined {
 export function useUploadUrl(url: string | undefined): string | undefined {
   const id = uploadId(url);
   const [loaded, setLoaded] = useState<{ id: string; src?: string }>();
+  // Goes up when cloud sync downloads photos, so missing ones are looked for again.
+  const downloads = useStore((s) => s.uploadsVersion);
   useEffect(() => {
     if (!id || cachedUploadUrl(id)) return;
     let live = true;
@@ -20,7 +23,7 @@ export function useUploadUrl(url: string | undefined): string | undefined {
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, downloads]);
   if (!id) return url;
   return cachedUploadUrl(id) ?? (loaded?.id === id ? loaded.src : undefined);
 }

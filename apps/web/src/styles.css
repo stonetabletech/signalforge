@@ -383,3 +383,16 @@ table.grid { border-collapse: collapse; width: 100%; font-size: 12px; }
   .grid td { border-color: #ccc; }
   @page { margin: 8mm; }
 }
+
+/* Cloud sync */
+a.btn, label.btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--border2); border-radius: var(--radius); background: var(--raised); color: var(--text); cursor: pointer; text-decoration: none; white-space: nowrap; font-size: 13px; }
+a.btn:hover, label.btn:hover { border-color: var(--accent); }
+label.btn.disabled { opacity: 0.45; cursor: default; }
+.cloud-btn.synced { color: #86efac; }
+.cloud-btn.offline { color: var(--warn); }
+.cloud-btn.error { color: var(--danger); }
+.account-row { gap: 10px; align-items: center; margin-bottom: 8px; }
+.avatar { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--raised); border: 1px solid var(--border2); font-weight: 700; object-fit: cover; }
+.member-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.member-list > .row { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel2); gap: 8px; align-items: center; }
+.proj .pill { margin-left: 6px; }

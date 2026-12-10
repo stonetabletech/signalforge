@@ -1,8 +1,9 @@
 /**
  * Storage in this browser (IndexedDB): projects, rolling backups, the user's
- * device library, photos/PDFs and recently deleted items. Nothing leaves the
- * computer except what is sent to Gemini for an AI feature, and the files the
- * user exports.
+ * device library, photos/PDFs and recently deleted items. This is the working
+ * copy: everything works offline. When the user signs in to cloud sync,
+ * sync.ts keeps it in step with the cloud, using `onLocalChange` to hear about
+ * edits and `syncDb` to write what it downloads.
  */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { migrateProject, type DeviceModel, type Project } from '@signalforge/core';
@@ -55,18 +56,43 @@ interface SfDB extends DBSchema {
   library: { key: string; value: DeviceModel };
   uploads: { key: string; value: UploadRow };
   trash: { key: string; value: TrashRow };
+  /** Cloud sync bookkeeping (sync.ts), key -> value. */
+  sync: { key: string; value: unknown };
+}
+
+/** Something the user changed in this browser (cloud sync uploads it). */
+export type LocalChange =
+  | { kind: 'project' | 'project-deleted' | 'project-restored'; id: string }
+  | { kind: 'model' | 'model-deleted'; id: string };
+
+const listeners = new Set<(c: LocalChange) => void>();
+export function onLocalChange(fn: (c: LocalChange) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+function emit(c: LocalChange) {
+  for (const fn of listeners) {
+    try {
+      fn(c);
+    } catch {
+      /* a listener's problem must not stop saving */
+    }
+  }
 }
 
 let dbp: Promise<IDBPDatabase<SfDB>> | undefined;
 
 function db(): Promise<IDBPDatabase<SfDB>> {
-  dbp ??= openDB<SfDB>('signalforge', 1, {
-    upgrade(d) {
-      d.createObjectStore('projects', { keyPath: 'id' });
-      d.createObjectStore('backups', { keyPath: 'key' }).createIndex('byProject', 'projectId');
-      d.createObjectStore('library', { keyPath: 'id' });
-      d.createObjectStore('uploads', { keyPath: 'id' });
-      d.createObjectStore('trash', { keyPath: 'key' });
+  dbp ??= openDB<SfDB>('signalforge', 2, {
+    upgrade(d, oldVersion) {
+      if (oldVersion < 1) {
+        d.createObjectStore('projects', { keyPath: 'id' });
+        d.createObjectStore('backups', { keyPath: 'key' }).createIndex('byProject', 'projectId');
+        d.createObjectStore('library', { keyPath: 'id' });
+        d.createObjectStore('uploads', { keyPath: 'id' });
+        d.createObjectStore('trash', { keyPath: 'key' });
+      }
+      if (oldVersion < 2) d.createObjectStore('sync');
     },
     blocking() {
       // A newer SignalForge opened in another tab: let it upgrade, then reload here.
@@ -107,6 +133,12 @@ const KEEP_BACKUPS = 30;
 const lastBackup = new Map<string, number>();
 
 export async function saveProject(project: Project): Promise<Project> {
+  await writeProject(project);
+  emit({ kind: 'project', id: project.id });
+  return project;
+}
+
+async function writeProject(project: Project) {
   askPersist();
   const d = await db();
   const id = project.id;
@@ -124,7 +156,6 @@ export async function saveProject(project: Project): Promise<Project> {
     }
   }
   await d.put('projects', project);
-  return project;
 }
 
 export async function listBackups(id: string): Promise<string[]> {
@@ -138,11 +169,16 @@ export async function getBackup(id: string, name: string): Promise<Project | und
 
 /** Deleting moves a project to "Recently deleted" (kept 30 days), so nothing is lost by accident. */
 export async function deleteProject(id: string) {
+  if (await trashProject(id)) emit({ kind: 'project-deleted', id });
+}
+
+async function trashProject(id: string, note?: string): Promise<boolean> {
   const d = await db();
   const p = await d.get('projects', id);
-  if (!p) return;
-  await d.put('trash', { key: `project/${id}/${Date.now()}`, kind: 'project', name: p.name, deletedAt: nowIso(), data: p });
+  if (!p) return false;
+  await d.put('trash', { key: `project/${id}/${Date.now()}`, kind: 'project', name: note ? `${p.name} (${note})` : p.name, deletedAt: nowIso(), data: p });
   await d.delete('projects', id);
+  return true;
 }
 
 // ------------------------------------------------------------------ device library (AI-researched + custom models)
@@ -160,6 +196,7 @@ export async function saveLibraryModel(m: DeviceModel): Promise<DeviceModel> {
   askPersist();
   const copy = structuredClone({ ...m, updatedAt: nowIso() });
   await (await db()).put('library', copy);
+  emit({ kind: 'model', id: copy.id });
   return copy;
 }
 
@@ -169,6 +206,7 @@ export async function deleteLibraryModel(id: string) {
   if (!m) return;
   await d.put('trash', { key: `model/${id}/${Date.now()}`, kind: 'model', name: `${m.manufacturer} ${m.model}`.trim(), deletedAt: nowIso(), data: m });
   await d.delete('library', id);
+  emit({ kind: 'model-deleted', id });
 }
 
 // ------------------------------------------------------------------ recently deleted
@@ -190,8 +228,9 @@ export async function restoreTrash(key: string): Promise<TrashRow | undefined> {
   const t = await d.get('trash', key);
   if (!t) return undefined;
   if (t.kind === 'project') await d.put('projects', t.data as Project);
-  else await d.put('library', t.data as DeviceModel);
+  else await d.put('library', { ...(t.data as DeviceModel), updatedAt: nowIso() });
   await d.delete('trash', key);
+  emit(t.kind === 'project' ? { kind: 'project-restored', id: (t.data as Project).id } : { kind: 'model', id: (t.data as DeviceModel).id });
   return t;
 }
 
@@ -268,7 +307,7 @@ interface UploadFile {
 }
 
 /** Ids of the photos/PDFs a project or model refers to. */
-function uploadIds(x: unknown): string[] {
+export function uploadIds(x: unknown): string[] {
   return [...new Set([...JSON.stringify(x).matchAll(/"upload:([\w.-]+)"/g)].map((m) => m[1]))];
 }
 
@@ -328,6 +367,7 @@ export async function restoreBackupFile(raw: unknown): Promise<{ projects: numbe
     const cur = await d.get('projects', p.id);
     if (cur && (cur.meta?.updatedAt ?? '') >= (p.meta?.updatedAt ?? '')) continue;
     await d.put('projects', p);
+    emit({ kind: 'project', id: p.id });
     projects++;
   }
   for (const m of f.library ?? []) {
@@ -335,7 +375,76 @@ export async function restoreBackupFile(raw: unknown): Promise<{ projects: numbe
     const cur = await d.get('library', m.id);
     if (cur && (cur.updatedAt ?? '') >= (m.updatedAt ?? '')) continue;
     await d.put('library', m);
+    emit({ kind: 'model', id: m.id });
     models++;
   }
   return { projects, models };
 }
+
+// ------------------------------------------------------------------ for cloud sync (sync.ts)
+
+/** Reading and writing for the sync engine. Writes here do not count as the user's changes. */
+export const syncDb = {
+  async get<T>(key: string): Promise<T | undefined> {
+    return (await (await db()).get('sync', key)) as T | undefined;
+  },
+  async put(key: string, value: unknown) {
+    await (await db()).put('sync', value, key);
+  },
+  async del(key: string) {
+    await (await db()).delete('sync', key);
+  },
+  async keys(prefix: string): Promise<string[]> {
+    const all = await (await db()).getAllKeys('sync', IDBKeyRange.bound(prefix, prefix + '\uffff'));
+    return all.map(String);
+  },
+  async allProjects(): Promise<Project[]> {
+    return (await (await db()).getAll('projects')).map((p) => migrateProject(p));
+  },
+  async getProject(id: string): Promise<Project | undefined> {
+    return getProject(id);
+  },
+  /** Store a copy that came from the cloud (the previous local copy is kept as an automatic backup). */
+  async putProject(p: Project) {
+    await writeProject(p);
+  },
+  /** Move to Recently deleted, e.g. when the owner deleted a shared project. */
+  async trashProject(id: string, note?: string) {
+    return trashProject(id, note);
+  },
+  /** Remove without keeping a copy (only when a copy exists under another id). */
+  async removeProject(id: string) {
+    await (await db()).delete('projects', id);
+  },
+  async allLibrary(): Promise<DeviceModel[]> {
+    return (await db()).getAll('library');
+  },
+  async putModel(m: DeviceModel) {
+    await (await db()).put('library', m);
+  },
+  async trashModel(id: string) {
+    const d = await db();
+    const m = await d.get('library', id);
+    if (!m) return;
+    await d.put('trash', { key: `model/${id}/${Date.now()}`, kind: 'model', name: `${m.manufacturer} ${m.model}`.trim(), deletedAt: nowIso(), data: m });
+    await d.delete('library', id);
+  },
+  async hasUpload(id: string): Promise<boolean> {
+    return !!(await (await db()).getKey('uploads', id));
+  },
+  async getUpload(id: string): Promise<{ blob: Blob; mime: string; name?: string } | undefined> {
+    const row = await (await db()).get('uploads', id);
+    return row ? { blob: row.blob, mime: row.mime, name: row.name } : undefined;
+  },
+  async putUpload(id: string, blob: Blob, mime: string, name?: string) {
+    if (!MIME_EXT[mime] || !/^[\w.-]{1,120}$/.test(id)) return;
+    await (await db()).put('uploads', { id, mime, bytes: blob.size, name, blob, createdAt: nowIso() });
+  },
+  /** Remove everything this browser holds (signing out on a shared computer). */
+  async clearAll() {
+    const d = await db();
+    for (const s of ['projects', 'backups', 'library', 'uploads', 'trash', 'sync'] as const) await d.clear(s);
+    for (const url of objectUrls.values()) URL.revokeObjectURL(url);
+    objectUrls.clear();
+  },
+};

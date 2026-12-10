@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDevice, adviseDesign, builtinLibrary, cableSchedule, connectPorts, connectorsMate, createProject, cutList, ensureModel,
   normalizeDeviceSpec, powerReport, resolveConnectorId, signalCompatibility, validateProject, bomReport, planCableRenumber,
+  mergeProjects, removeDevice,
 } from './index';
 
 const lib = () => Object.fromEntries(builtinLibrary().map((m) => [m.id, m]));
@@ -159,5 +160,65 @@ describe('connector names from AI answers', () => {
     expect(resolveConnectorId('dc barrel 5.5x2.1 plug')).toBe('dc-5.5x2.1-plug');
     expect(resolveConnectorId('IEC C14 inlet')).toBe('iec-c14');
     expect(resolveConnectorId('xlr-combo-f')).toBe('combo-xlr-jack');
+  });
+});
+
+describe('combining two computers\' edits (cloud sync)', () => {
+  const copy = <T>(x: T): T => structuredClone(x);
+
+  it('keeps changes made to different things on each side', () => {
+    const { p, add } = setup();
+    const mix = add('gen-mixer-digital-16');
+    const spk = add('gen-speaker-active');
+    const base = copy(p);
+    const here = copy(base);
+    const there = copy(base);
+    here.devices[mix.id].name = 'FOH desk';
+    here.name = 'Main sanctuary';
+    there.devices[spk.id].notes = 'Left of stage';
+    connectPorts(there, { from: { deviceId: mix.id, portId: 'main-out-l' }, to: { deviceId: spk.id, portId: 'input-1-combo' } });
+    const m = mergeProjects(base, here, there);
+    expect(m.devices[mix.id].name).toBe('FOH desk');
+    expect(m.name).toBe('Main sanctuary');
+    expect(m.devices[spk.id].notes).toBe('Left of stage');
+    expect(Object.keys(m.cables)).toHaveLength(1);
+  });
+
+  it('lets this computer win when both changed the same value', () => {
+    const { p, add } = setup();
+    const mix = add('gen-mixer-digital-16');
+    const base = copy(p);
+    const here = copy(base);
+    const there = copy(base);
+    here.devices[mix.id].name = 'Mine';
+    there.devices[mix.id].name = 'Theirs';
+    there.devices[mix.id].serialNumber = 'S123';
+    const m = mergeProjects(base, here, there);
+    expect(m.devices[mix.id].name).toBe('Mine');
+    expect(m.devices[mix.id].serialNumber).toBe('S123');
+  });
+
+  it('drops a cable someone added to a device deleted elsewhere, and keeps models still in use', () => {
+    const { p, add } = setup();
+    const mic = add('gen-mic-dynamic');
+    const mix = add('gen-mixer-digital-16');
+    const base = copy(p);
+    const here = copy(base);
+    const there = copy(base);
+    removeDevice(here, mic.id); // also removes the mic model from this copy
+    connectPorts(there, { from: { deviceId: mic.id, portId: 'output' }, to: { deviceId: mix.id, portId: Object.values(there.models).find((x) => x.id === 'gen-mixer-digital-16')!.ports[0].id } });
+    const mic2 = addDevice(there, 'gen-mic-dynamic');
+    const m = mergeProjects(base, here, there);
+    expect(m.devices[mic.id]).toBeUndefined();
+    expect(Object.keys(m.cables)).toHaveLength(0);
+    expect(m.devices[mic2.id]).toBeDefined();
+    expect(m.models['gen-mic-dynamic']).toBeDefined();
+  });
+
+  it('returns this computer\'s copy unchanged when nothing differs', () => {
+    const { p } = setup();
+    const base = copy(p);
+    const here = copy(base);
+    expect(mergeProjects(base, here, copy(base))).toBe(here);
   });
 });

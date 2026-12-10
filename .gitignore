@@ -3,6 +3,8 @@ dist/
 *.log
 .env
 .env.*
+# ...except the website's public cloud sync settings (see docs/CLOUD-SYNC.md)
+!.env.production
 # Data from the old local-server version (projects and possibly an API key) - never commit.
 data/
 # Personal Claude Code settings

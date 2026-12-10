@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Download, FileUp, FolderOpen, Loader2, Plus, Trash2, Upload as UploadIcon, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, FileUp, FolderOpen, Loader2, Plus, Trash2, Upload as UploadIcon, Users, XCircle } from 'lucide-react';
 import {
   connectorName, ensureZone, getCategory, newId, nextCableNumber, nowIso, suggestCableType, type Cable,
 } from '@signalforge/core';
@@ -402,7 +402,8 @@ export function PhotoIdentifyDialog() {
 export function ProjectsDialog() {
   const list = useStore((s) => s.projectList);
   const current = useStore((s) => s.project);
-  const { closeDialog, openProject, newProject, importProject, loadProjectList, refreshLibrary, toast } = useStore.getState();
+  const cloud = useStore((s) => s.cloud);
+  const { closeDialog, openProject, newProject, importProject, loadProjectList, refreshLibrary, toast, openDialog } = useStore.getState();
   const [name, setName] = useState('');
   const [venue, setVenue] = useState('');
   const [backups, setBackups] = useState<string[]>([]);
@@ -443,13 +444,27 @@ export function ProjectsDialog() {
                   {' '}
                   {p.devices} devices · {p.cables} cables · {p.updatedAt?.slice(0, 16).replace('T', ' ')}
                 </span>
+                {cloud.user && <CloudBadge id={p.id} />}
               </button>
+              {cloud.user && (
+                <button className="icon" title="Share with your team" onClick={() => openDialog('share', p.id)}>
+                  <Users size={14} />
+                </button>
+              )}
               {p.id !== current?.id && (
                 <button
                   className="icon"
                   title="Delete (kept in Recently deleted for 30 days)"
                   onClick={async () => {
-                    if (!confirm(`Delete "${p.name}"? You can restore it from "Recently deleted" for 30 days.`)) return;
+                    const info = cloud.user ? cloud.projects[p.id] : undefined;
+                    const mine = !info || info.members.some((m) => m.userId === cloud.user?.id && m.role === 'owner');
+                    const others = (info?.members.length ?? 1) - 1;
+                    const question = !mine
+                      ? `Leave "${p.name}"? It is removed from your computers (a copy stays in Recently deleted for 30 days). The rest of the team keeps it; you can rejoin with a new invite link.`
+                      : others > 0
+                        ? `Delete "${p.name}" for everyone? ${others} other ${others === 1 ? 'person' : 'people'} on the team will lose it too. You can restore it from "Recently deleted" for 30 days.`
+                        : `Delete "${p.name}"? You can restore it from "Recently deleted" for 30 days.`;
+                    if (!confirm(question)) return;
                     await api.deleteProject(p.id);
                     void loadProjectList();
                     loadTrash();
@@ -475,7 +490,9 @@ export function ProjectsDialog() {
       <section>
         <h4>Move to another computer / back up</h4>
         <p className="small">
-          Your projects are saved in <b>this browser on this computer</b>. To carry on somewhere else, export the project (photos included) and import it in SignalForge there, or back up everything and restore it. Clearing this browser's site data deletes your projects, so download a backup now and then.
+          {cloud.user
+            ? <>Your projects are synced to the cloud, so they are on every computer where you sign in. Files are still handy for sending a copy to someone, or for a backup of your own.</>
+            : <>Your projects are saved in <b>this browser on this computer</b>.{cloud.configured ? <> <b>Sign in</b> (top right) to sync them between computers automatically, or</> : ' To carry on somewhere else,'} export the project (photos included) and import it in SignalForge there, or back up everything and restore it. Clearing this browser's site data deletes your projects, so download a backup now and then.</>}
         </p>
         <div className="row wrap">
           {current && (
@@ -586,4 +603,12 @@ export function ProjectsDialog() {
       )}
     </Modal>
   );
+}
+
+/** Whether a project is in the cloud, and with how many people. */
+function CloudBadge({ id }: { id: string }) {
+  const info = useStore((s) => s.cloud.projects[id]);
+  if (!info) return <span className="pill" title="Not in the cloud yet (empty projects are uploaded once something is added)">this browser only</span>;
+  const n = info.members.length;
+  return <span className="pill" title={info.members.map((m) => m.name ?? m.email).join(', ')}>{n > 1 ? `shared · ${n} people` : 'synced'}</span>;
 }

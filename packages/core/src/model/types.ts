@@ -201,7 +201,8 @@ export interface DeviceInstance {
   rack?: { rackId: Id; u: number; face: 'front' | 'rear'; side?: 'left' | 'right' };
   /** Schematic position. */
   position: { x: number; y: number };
-  display?: { mode?: 'block' | 'panel'; face?: PanelFace; hideUnused?: boolean; collapsed?: boolean };
+  /** How the device is drawn on the schematic. panelWidth: panel drawing width in px (default 380), bigger spreads crowded ports apart. */
+  display?: { mode?: 'block' | 'panel'; face?: PanelFace; hideUnused?: boolean; collapsed?: boolean; panelWidth?: number };
   modules?: InstalledModule[];
   status: DeviceStatus;
   location?: string;

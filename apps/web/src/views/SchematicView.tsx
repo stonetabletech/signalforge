@@ -4,7 +4,7 @@ import {
   type Connection, type Edge, type Node, type NodeChange, type OnSelectionChangeParams,
 } from '@xyflow/react';
 import { toPng, toSvg } from 'html-to-image';
-import { Download, LayoutGrid, Maximize, SquareDashed } from 'lucide-react';
+import { Download, LayoutGrid, Maximize, SquareDashed, Type } from 'lucide-react';
 import {
   FAMILY_INFO, SIGNAL_FAMILIES, cableFamily, getDevicePorts, issuesByCable, issuesByDevice, removeCable, removeDevice, signalFamily, sortedDevices, validateProject,
   type Id, type Issue, type SignalFamily,
@@ -15,6 +15,7 @@ import { CableEdge, type CableEdgeType } from '../components/CableEdge';
 import { familyColor, jacketHex } from '../lib/colors';
 import { autoLayout } from '../lib/layout';
 import { downloadDataUrl, safeName } from '../lib/download';
+import { PORT_FONT } from '../lib/panel';
 
 const nodeTypes = { device: DeviceNode, zone: ZoneNode };
 const edgeTypes = { cable: CableEdge };
@@ -36,9 +37,10 @@ function Canvas() {
   const family = useStore((s) => s.family);
   const colorBy = useStore((s) => s.colorBy);
   const showZones = useStore((s) => s.showZones);
+  const portLabelPx = useStore((s) => s.portLabelPx);
   const selection = useStore((s) => s.selection);
   const focus = useStore((s) => s.focus);
-  const { update, connect, select, setFamily, setColorBy, toggleZones, toast } = useStore.getState();
+  const { update, connect, select, setFamily, setColorBy, toggleZones, setPortLabelPx, toast } = useStore.getState();
   const rf = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
   const [layingOut, setLayingOut] = useState(false);
@@ -305,6 +307,11 @@ function Canvas() {
           <button className={showZones ? 'on' : ''} onClick={toggleZones} title="Show zone/location frames">
             <SquareDashed size={15} /> Zones
           </button>
+          <label className="tb-range" title="Size of port names on panel drawings. Names that would overlap are hidden; hover a port to read it.">
+            <Type size={14} />
+            <input type="range" min={PORT_FONT.min} max={PORT_FONT.max} step={0.5} value={portLabelPx} onChange={(e) => setPortLabelPx(Number(e.target.value))} aria-label="Port name size" />
+            <output>{portLabelPx}px</output>
+          </label>
           <button onClick={runLayout} disabled={layingOut} title="Auto-arrange (signal flows left to right; select several devices to arrange just those)">
             <LayoutGrid size={15} /> {layingOut ? 'Arranging…' : 'Auto-layout'}
           </button>

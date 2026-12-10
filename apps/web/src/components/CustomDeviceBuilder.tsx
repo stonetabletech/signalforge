@@ -12,6 +12,7 @@ import { useStore } from '../store';
 import { api, uploadFiles, type Job } from '../api';
 import { familyColor } from '../lib/colors';
 import { useUploadUrl } from '../lib/uploads';
+import { panelAspect } from '../lib/panel';
 import { CategorySelect, ConnectorSelect, Field, Modal, num, SignalSelect } from './ui';
 
 const FACES: PanelFace[] = ['front', 'rear', 'top', 'bottom', 'left', 'right'];
@@ -125,8 +126,8 @@ export function CustomDeviceBuilder() {
 
   const dims = m.dimensions ?? {};
   const W = 520;
-  const ratio = face === 'top' || face === 'bottom' ? (dims.depthMm && dims.widthMm ? dims.depthMm / dims.widthMm : 0.6) : dims.heightMm && dims.widthMm ? dims.heightMm / dims.widthMm : 0.25;
-  const H = Math.max(80, Math.min(320, W * ratio));
+  // Same proportions as the schematic's panel view, so photos and diagrams line up in both.
+  const H = W * panelAspect(m.dimensions, face);
   const photo = m.images?.find((i) => i.face === face);
   const photoSrc = useUploadUrl(photo?.url);
 

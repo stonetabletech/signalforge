@@ -1,12 +1,13 @@
-import { memo, useEffect } from 'react';
-import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
 import { AlertTriangle, Loader2, XCircle, Zap } from 'lucide-react';
 import {
-  connectorName, getCategory, getConnector, getDevicePorts, getSignal, signalFamily, type PanelFace, type ResolvedPort, type SignalFamily,
+  connectorName, getCategory, getDevicePorts, getSignal, layoutPanelPorts, signalFamily, type PanelFace, type ResolvedPort, type SignalFamily,
 } from '@signalforge/core';
 import { useStore } from '../store';
 import { familyColor, SEVERITY_COLOR } from '../lib/colors';
 import { useUploadUrl } from '../lib/uploads';
+import { clampPanelWidth, fitDevicePanel, markerBox, measureText, panelAspect, panelWidth } from '../lib/panel';
 
 export type DeviceNodeData = {
   deviceId: string;
@@ -37,12 +38,6 @@ function PortRow({ p, side, used, issue, label }: { p: ResolvedPort; side: 'left
   );
 }
 
-function glyph(connector: string) {
-  const c = getConnector(connector);
-  const shape = c?.shape ?? 'round';
-  return shape;
-}
-
 export const DeviceNode = memo(function DeviceNode({ id, data, selected }: NodeProps<DeviceNodeType>) {
   const device = useStore((s) => s.project?.devices[data.deviceId]);
   const model = useStore((s) => (device ? s.project?.models[device.modelId] : undefined));
@@ -55,8 +50,75 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected }: NodeP
 
   const allPorts = device && project ? getDevicePorts(project, device) : [];
   const visible = allPorts.filter((p) => (data.family === 'all' || signalFamily(p.signal) === data.family || data.connected[p.id]) && (!hideUnused || data.connected[p.id]));
-  const portSig = visible.map((p) => p.id).join(',') + mode + face;
+  // Panel drawing size: the device's own width (drag the corner to change it), or the live drag.
+  const fontPx = useStore((s) => s.portLabelPx);
+  const rf = useReactFlow();
+  const [liveW, setLiveW] = useState<number | null>(null);
+  const drag = useRef<{ x: number; y: number; w: number; zoom: number } | null>(null);
+  const W = liveW ?? panelWidth(device?.display);
+  const aspect = panelAspect(model?.dimensions, face);
+  const H = W * aspect;
+  const onFace = mode === 'panel' ? visible.filter((p) => (p.layout?.face ?? 'rear') === face) : [];
+  const labelOf = (p: ResolvedPort) => device?.portLabels?.[p.id] || p.name;
+  const layoutKey = [W, fontPx, JSON.stringify(onFace.map((p) => [p.id, p.layout?.x, p.layout?.y, p.connector, labelOf(p), data.connected[p.id] ? 1 : 0]))].join('|');
+  const layout = useMemo(
+    () => (onFace.length
+      ? layoutPanelPorts(
+        onFace.map((p) => {
+          const b = markerBox(p.connector);
+          return { id: p.id, x: (p.layout?.x ?? 0.5) * W, y: (p.layout?.y ?? 0.5) * H, w: b.w, h: b.h, text: labelOf(p), priority: data.connected[p.id] ? 1 : 0 };
+        }),
+        { width: W, height: H, fontPx, measure: measureText },
+      )
+      : undefined),
+    [layoutKey], // everything the layout depends on is in the key
+  );
+
+  const portSig = visible.map((p) => p.id).join(',') + mode + face + W;
   useEffect(() => updateInternals(id), [portSig, id, updateInternals]);
+
+  const commitWidth = (w: number) => {
+    setLiveW(null);
+    if (!device || w === panelWidth(device.display)) return;
+    useStore.getState().update((p) => {
+      const d = p.devices[device.id];
+      if (d) d.display = { ...(d.display ?? {}), panelWidth: w };
+    }, { coalesce: `panel-size:${device.id}` });
+  };
+  // Dragging the corner along the panel's diagonal; the shape (aspect) stays the same.
+  const dragWidth = (e: PointerEvent) => {
+    const d = drag.current!;
+    const dx = (e.clientX - d.x) / d.zoom;
+    const dy = (e.clientY - d.y) / d.zoom;
+    return clampPanelWidth(d.w + (dx + dy * aspect) / (1 + aspect * aspect));
+  };
+  const grip = {
+    onPointerDown: (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { x: e.clientX, y: e.clientY, w: W, zoom: rf.getZoom() };
+      setLiveW(W);
+    },
+    onPointerMove: (e: PointerEvent) => {
+      if (drag.current) setLiveW(dragWidth(e));
+    },
+    onPointerUp: (e: PointerEvent) => {
+      if (!drag.current) return;
+      const w = dragWidth(e);
+      drag.current = null;
+      commitWidth(w);
+    },
+    onPointerCancel: () => {
+      drag.current = null;
+      setLiveW(null);
+    },
+    onDoubleClick: (e: { stopPropagation(): void }) => {
+      e.stopPropagation();
+      if (device && project) commitWidth(fitDevicePanel(getDevicePorts(project, device), device, model, face, useStore.getState().portLabelPx));
+    },
+  };
 
   if (!device) return null;
   const cat = getCategory(model?.category);
@@ -93,11 +155,6 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected }: NodeP
   }
 
   if (mode === 'panel') {
-    const W = 380;
-    const dims = model?.dimensions;
-    const ratio = dims?.widthMm && dims?.heightMm ? dims.heightMm / dims.widthMm : 0.25;
-    const H = Math.max(70, Math.min(320, W * (face === 'top' || face === 'bottom' ? (dims?.depthMm && dims.widthMm ? dims.depthMm / dims.widthMm : 0.6) : ratio)));
-    const onFace = visible.filter((p) => (p.layout?.face ?? 'rear') === face);
     const others = visible.filter((p) => (p.layout?.face ?? 'rear') !== face);
     const photo = model?.images?.find((i) => i.face === face);
     const faces = FACES.filter((f) => allPorts.some((p) => (p.layout?.face ?? 'rear') === f) || f === 'front' || f === 'rear');
@@ -124,15 +181,36 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected }: NodeP
             const used = data.connected[p.id];
             const x = (p.layout?.x ?? 0.5) * W;
             const y = (p.layout?.y ?? 0.5) * H;
+            const b = markerBox(p.connector);
+            const place = layout?.ports[p.id];
+            const s = place?.scale ?? 1;
+            const label = place?.label;
             return (
-              <div key={p.id} className={`pp pp-${glyph(p.connector)}${used ? ' used' : ''}`} style={{ left: x, top: y, borderColor: data.portIssues[p.id] ? SEVERITY_COLOR[data.portIssues[p.id]] : color, background: used ? color : undefined }} title={portTitle(p, device.portLabels?.[p.id])}>
-                <Handle type="source" id={p.id} position={p.direction === 'in' ? Position.Top : Position.Bottom} className="ph ph-panel" />
-                <span className="pp-label">{device.portLabels?.[p.id] || p.name}</span>
-              </div>
+              <Fragment key={p.id}>
+                <div
+                  className={`pp pp-${b.shape}${used ? ' used' : ''}`}
+                  style={{ left: x, top: y, width: b.w * s, height: b.h * s, borderWidth: s < 0.6 ? 1 : s < 0.85 ? 1.5 : 2, borderColor: data.portIssues[p.id] ? SEVERITY_COLOR[data.portIssues[p.id]] : color, background: used ? color : undefined }}
+                  title={portTitle(p, device.portLabels?.[p.id])}
+                >
+                  <Handle type="source" id={p.id} position={p.direction === 'in' ? Position.Top : Position.Bottom} className="ph ph-panel" />
+                  <span className="pp-tip">{labelOf(p)}</span>
+                </div>
+                {label && (
+                  <span className="pp-lbl" style={{ left: label.left, top: label.top, fontSize: label.size }}>
+                    {label.text}
+                  </span>
+                )}
+              </Fragment>
             );
           })}
           {!onFace.length && <div className="panel-empty">No ports on the {face}</div>}
+          <div className="panel-grip nodrag nopan" title="Drag to resize this drawing. Double-click: just big enough for every port name." {...grip} />
         </div>
+        {selected && layout && layout.hidden + layout.shortened > 0 && (
+          <div className="panel-hint">
+            {layout.hidden + layout.shortened} port name{layout.hidden + layout.shortened === 1 ? '' : 's'} {layout.hidden ? 'hidden' : 'shortened'} to stop them overlapping. Hover a port to read it, drag the corner to enlarge, or double-click the corner to fit.
+          </div>
+        )}
         {others.length > 0 && (
           <div className="panel-others">
             {others.map((p) => (

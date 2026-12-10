@@ -12,6 +12,7 @@ import {
 import { api, ApiError, splitSerial, type Job, type ProjectSummary, type PublicSettings } from './api';
 import { cloudState, startCloud, type CloudState } from './backend/sync';
 import { syncDb } from './backend/storage';
+import { PORT_FONT } from './lib/panel';
 
 setAutoFreeze(false);
 
@@ -66,6 +67,8 @@ interface State {
   family: SignalFamily | 'all';
   colorBy: ColorBy;
   showZones: boolean;
+  /** Port name size on panel drawings, px (kept per browser). */
+  portLabelPx: number;
   past: Project[];
   future: Project[];
   lastCoalesce?: { key: string; at: number };
@@ -101,6 +104,7 @@ interface State {
   setFamily(f: SignalFamily | 'all'): void;
   setColorBy(c: ColorBy): void;
   toggleZones(): void;
+  setPortLabelPx(px: number): void;
   toast(text: string, kind?: Toast['kind']): void;
   dismissToast(id: number): void;
   openDialog<K extends keyof Dialogs>(k: K, v: Dialogs[K]): void;
@@ -136,6 +140,10 @@ export const useStore = create<State>()((set, get) => ({
   family: 'all',
   colorBy: 'signal',
   showZones: true,
+  portLabelPx: (() => {
+    const v = Number(localStorage.getItem('sf:portLabelPx'));
+    return v >= PORT_FONT.min && v <= PORT_FONT.max ? v : PORT_FONT.def;
+  })(),
   past: [],
   future: [],
   saveState: 'saved',
@@ -281,6 +289,11 @@ export const useStore = create<State>()((set, get) => ({
   setFamily: (family) => set({ family }),
   setColorBy: (colorBy) => set({ colorBy }),
   toggleZones: () => set({ showZones: !get().showZones }),
+  setPortLabelPx: (px) => {
+    const v = Math.min(PORT_FONT.max, Math.max(PORT_FONT.min, px));
+    localStorage.setItem('sf:portLabelPx', String(v));
+    set({ portLabelPx: v });
+  },
 
   toast(text, kind = 'info') {
     const id = toastSeq++;

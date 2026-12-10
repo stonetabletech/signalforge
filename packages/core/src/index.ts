@@ -7,6 +7,7 @@ export * from './project/project';
 export * from './project/numbering';
 export * from './project/ops';
 export * from './project/merge';
+export * from './project/panelLayout';
 export * from './validation/validate';
 export * from './analysis/advisor';
 export * from './reports/power';

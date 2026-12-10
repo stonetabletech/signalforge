@@ -11,6 +11,7 @@ import { familyColor, JACKET_COLORS, SEVERITY_COLOR } from '../lib/colors';
 import { CableTypeSelect, ConnectorSelect, ExportMenu, Field, num, TextInput } from './ui';
 import { PhotoLink } from '../lib/uploads';
 import { safeHref } from '../lib/download';
+import { PANEL_MAX_W, PANEL_MIN_W, PANEL_W, fitDevicePanel, panelWidth } from '../lib/panel';
 
 const STATUSES: DeviceStatus[] = ['active', 'spare', 'faulty', 'storage', 'planned', 'retired'];
 
@@ -137,6 +138,34 @@ function DeviceInspector({ project, device }: { project: Project; device: Device
               <option value="hide">Hide unused</option>
             </select>
           </Field>
+          {device.display?.mode === 'panel' && (
+            <Field label="Panel size" wide hint="Bigger spreads crowded ports apart so their names fit. You can also drag the drawing's bottom-right corner.">
+              <div className="row nowrap">
+                <input
+                  className="grow"
+                  type="range"
+                  min={PANEL_MIN_W}
+                  max={PANEL_MAX_W}
+                  step={10}
+                  value={panelWidth(device.display)}
+                  onChange={(e) => setDev({ display: { ...(device.display ?? {}), panelWidth: Number(e.target.value) } }, 'panelWidth')}
+                  aria-label="Panel size"
+                />
+                <span className="small muted">{Math.round((panelWidth(device.display) / PANEL_W) * 100)}%</span>
+                <button
+                  type="button"
+                  className="small"
+                  title="Make the drawing just big enough for every port name"
+                  onClick={() => setDev({ display: { ...(device.display ?? {}), panelWidth: fitDevicePanel(ports, device, model, device.display?.face ?? 'front', useStore.getState().portLabelPx) } }, 'panelWidth')}
+                >
+                  Fit ports
+                </button>
+                <button type="button" className="small" disabled={!device.display?.panelWidth} onClick={() => setDev({ display: { ...(device.display ?? {}), panelWidth: undefined } }, 'panelWidth')}>
+                  Reset
+                </button>
+              </div>
+            </Field>
+          )}
           <Field label="Rack">
             <select
               value={device.rack?.rackId ?? ''}
@@ -657,6 +686,30 @@ function MultiInspector({ project, devices, cables }: { project: Project; device
               <option value="">Choose…</option>
               <option value="hide">Hide</option>
               <option value="show">Show</option>
+            </select>
+          </Field>
+          <Field label="Panel size">
+            <select
+              value=""
+              title="Size of the panel drawings (devices drawn as Block are left alone)"
+              onChange={(e) => {
+                const v = e.target.value;
+                const fontPx = useStore.getState().portLabelPx;
+                const sizes = new Map<Id, number | undefined>();
+                for (const id of devices) {
+                  const d = project.devices[id];
+                  if (d.display?.mode !== 'panel') continue;
+                  sizes.set(id, v === 'fit' ? fitDevicePanel(getDevicePorts(project, d), d, project.models[d.modelId], d.display?.face ?? 'front', fontPx) : v === 'reset' ? undefined : Number(v));
+                }
+                update((p) => sizes.forEach((w, id) => (p.devices[id].display = { ...(p.devices[id].display ?? {}), panelWidth: w })));
+              }}
+            >
+              <option value="">Choose…</option>
+              <option value="fit">Fit ports (each device)</option>
+              <option value="reset">Normal (100%)</option>
+              <option value={String(PANEL_W * 1.5)}>150%</option>
+              <option value={String(PANEL_W * 2)}>200%</option>
+              <option value={String(PANEL_W * 3)}>300%</option>
             </select>
           </Field>
           <Field label="Status">

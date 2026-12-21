@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Camera, Wand2 } from 'lucide-react';
 import {
   FAMILY_INFO, SIGNAL_FAMILIES, applyCableRenumber, autoCableLabel, cableFamily, cableInventory, cableSchedule, connectorName, cutList, getCableType, getPort, getSignal,
-  issuesByCable, nowIso, runSheet, sortedCables, validateProject, type Cable, type SignalFamily,
+  issuesByCable, nowIso, runSheet, sortedCables, validateProject, cableSignal, endConnector, joinedEnd, type Cable, type CableEndKey, type SignalFamily,
 } from '@signalforge/core';
 import { useStore } from '../store';
 import { familyColor, JACKET_COLORS, jacketHex, SEVERITY_COLOR } from '../lib/colors';
@@ -34,10 +34,15 @@ export function CablesView() {
   );
 
   const set = (c: Cable, patch: Partial<Cable>) => update((p) => void Object.assign(p.cables[c.id], patch, { updatedAt: nowIso() }));
-  const endText = (e: Cable['from']) => {
-    if (!e) return '-';
-    const d = project.devices[e.deviceId];
-    return `${d?.tag ?? '?'} · ${getPort(project, e.deviceId, e.portId)?.name ?? e.portId}`;
+  const endText = (c: Cable, end: CableEndKey) => {
+    const e = c[end];
+    if (e) {
+      const d = project.devices[e.deviceId];
+      return `${d?.tag ?? '?'} · ${getPort(project, e.deviceId, e.portId)?.name ?? e.portId}`;
+    }
+    const j = joinedEnd(project, c, end);
+    if (j) return `→ ${j.cable.kind === 'adapter' ? 'adapter' : 'cable'} ${j.cable.number}`;
+    return c.loose?.[end] ? '(free end)' : '-';
   };
   const totalM = rows.reduce((s, c) => s + (c.lengthM ?? 0), 0);
 
@@ -107,14 +112,14 @@ export function CablesView() {
                   <th>Kind / type</th>
                   <th>Ends</th>
                   <th>Len m</th>
-                  <th>Colour</th>
+                  <th>Colour code</th>
                   <th>Status</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {rows.map((c) => {
-                  const sig = getSignal(c.from ? getPort(project, c.from.deviceId, c.from.portId)?.signal : c.signal);
+                  const sig = getSignal(cableSignal(project, c));
                   const sev = issues.get(c.id);
                   return (
                     <tr key={c.id} className={selection.cables.includes(c.id) ? 'active' : ''} onClick={() => select({ cables: [c.id] })}>
@@ -127,22 +132,22 @@ export function CablesView() {
                       <td>
                         <TextInput value={c.label} onCommit={(v) => set(c, { label: v || undefined })} />
                       </td>
-                      <td className="small nowrap">{endText(c.from)}</td>
-                      <td className="small nowrap">{endText(c.to)}</td>
+                      <td className="small nowrap">{endText(c, 'from')}</td>
+                      <td className="small nowrap">{endText(c, 'to')}</td>
                       <td className="small">{sig.short}</td>
                       <td>
                         {c.kind === 'cable' ? (
                           <CableTypeSelect value={c.cableTypeId} onChange={(v) => set(c, { cableTypeId: v || undefined })} />
                         ) : (
-                          <span className="muted small">{c.kind === 'direct' ? 'direct / adapter' : 'wireless'}</span>
+                          <span className="muted small">{c.kind === 'adapter' ? 'adapter' : c.kind === 'direct' ? 'plugged direct' : 'wireless'}</span>
                         )}
                       </td>
-                      <td className="small" title={`${connectorName(c.from?.connector ?? c.stockEnds?.a)} → ${connectorName(c.to?.connector ?? c.stockEnds?.b)}`}>
-                        {c.kind === 'cable' ? `${connectorName(c.from?.connector ?? c.stockEnds?.a)} → ${connectorName(c.to?.connector ?? c.stockEnds?.b)}` : ''}
+                      <td className="small" title={`${connectorName(endConnector(c, 'from'))} → ${connectorName(endConnector(c, 'to'))}`}>
+                        {c.kind === 'cable' || c.kind === 'adapter' ? `${connectorName(endConnector(c, 'from'))} → ${connectorName(endConnector(c, 'to'))}` : ''}
                       </td>
                       <td>{c.kind === 'cable' && <TextInput className="w50" type="number" value={c.lengthM} onCommit={(v) => set(c, { lengthM: num(v) })} />}</td>
                       <td>
-                        {c.kind === 'cable' && (
+                        {(c.kind === 'cable' || c.kind === 'adapter') && (
                           <span className="row nowrap">
                             <span className="swatch sm" style={{ background: jacketHex(c.color, c.colorName) ?? 'transparent' }} />
                             <TextInput className="w70" list="jacket-colors" value={c.colorName} onCommit={(v) => set(c, { colorName: v || undefined, color: jacketHex(undefined, v) })} />
@@ -168,7 +173,7 @@ export function CablesView() {
                 {!rows.length && (
                   <tr>
                     <td colSpan={12} className="muted center">
-                      No cables yet - draw them on the schematic by dragging from port to port.
+                      No cables yet - draw them on the schematic by dragging from a port, or use Add item → Add cable.
                     </td>
                   </tr>
                 )}

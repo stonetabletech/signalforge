@@ -20,10 +20,14 @@ No card or billing is needed. Google sets daily limits on the free tier. If one 
 
 ## A typical first session
 
-1. **Add device** (top bar) and type what is printed on the equipment, e.g. `ALLEN & HEATH ZED2402 MIXER S/NO. Z242X-01001330`. The serial number is split off and stored on that unit; it is never sent to the AI. Known models appear instantly. Anything else is researched in the background (ports and their layout, power draw, dimensions, weight, the South African SKU and price, with sources), and the device fills in when it finishes. You can also add photos of the label or back panel.
+1. **Add item → Add device** (top bar) and type what is printed on the equipment, e.g. `ALLEN & HEATH ZED2402 MIXER S/NO. Z242X-01001330`. The serial number is split off and stored on that unit; it is never sent to the AI. Known models appear instantly. Anything else is researched in the background (ports and their layout, power draw, dimensions, weight, the South African SKU and price, with sources), and the device fills in when it finishes. You can also add photos of the label or back panel.
 2. Or **Import list**: paste or photograph an invoice, spreadsheet or handwritten list. Every line becomes a device or a spare cable.
 3. Drag generic items (DI boxes, multiplugs, dongles, adapters, cube adaptors, wall sockets) from the library on the left.
 4. **Draw cables** by dragging from one port dot to another. Each cable is numbered automatically (e.g. `A-001` for audio) and gets the right plugs at both ends. Problems are flagged straight away, such as a VGA cable carrying audio, output into output, a 6 m unbalanced run, or a multiplug plugged into a multiplug.
+   - Let go in empty space and the cable is drawn with a free end. Drag from the dot on a free end to plug another cable into it (4 × 10 m XLR to cross a 40 m room), drag the plug itself onto a port or onto another free end, and drag a selected cable's end off a port to unplug it.
+   - **Add item → Add cable / Add adapter** builds one with any connectors: pick the gender and type of each end from a searchable list of every connector (type "XL", "quarter inch", "6.35mm" or even "6.4mm"), the length and its unit, a colour code, and how many.
+   - Click a cable's line to select it (Duplicate, Delete, and its details on the right); click a plug or a cable's end chip to see or change its connector. Plugs that can't go together, such as two female ends, are flagged.
+   - A cable's colour code is your own marking and never changes its line. To change the line colour of a signal type (say power green), click its colour in the schematic legend or use Settings.
 5. Use the **Power** layer to draw mains and DC leads (SANS 164 plugs, IEC C1-C20, DC barrels, EIAJ-01 to 05). **Identify plug** (camera icon) identifies a plug or cable from a photo.
 6. Open the **Advisor** and run the **AI system review** for simplification, redundancy and best-value upgrade suggestions in Rand. The **Assistant** (chat or voice) can add and wire equipment, explain problems, and suggest accessories or a shopping list.
 
@@ -42,10 +46,10 @@ Every change can be undone with Ctrl+Z (including the assistant's changes) and i
 
 | Area | What you get |
 |---|---|
-| Schematic | Interactive block or front/rear panel view of every device with all ports in order. Port-to-port cables with smart plug selection. Signal-family layer tabs (audio, video, network, control, data/USB, power, RF). Colour by signal, jacket colour or zone. Zone frames. One-click signal-flow auto-layout. PNG/SVG export. |
+| Schematic | Interactive block or front/rear panel view of every device with all ports in order. Port-to-port cables with smart plug selection; cables with free ends, cables plugged into cables, and adapters. Signal-family layer tabs (audio, video, network, control, data/USB, power, RF). Lines coloured by signal (colours can be changed), colour code or zone. Zone frames. One-click signal-flow auto-layout. PNG/SVG export. |
 | Devices | AI research of exact models (including SA-local and no-name items), a custom device builder (ports, power, dimensions, rack units, modular I/O cards), AI diagram-from-photos, unit photos, serial and asset numbers, statuses (active/spare/faulty/storage/planned/retired). |
 | Library | 74 generic templates (mics, DI boxes, mixers, wireless, speakers, video, computers, dongles, hubs, network, multiplugs, UPS/inverters, PSUs, wall sockets). Every researched or custom model is saved for reuse. |
-| Catalogues | 56 signal types, 186 connector types (including SANS 164-1 to 164-6 and the dedicated variants, IEC 60320 C1-C20, DC barrels, EIAJ-01 to 05), 50 cable types and 78 device categories. |
+| Catalogues | 57 signal types, 229 connector types in 116 searchable families (including SANS 164-1 to 164-6 and the dedicated variants, IEC 60320 C1-C20, DC barrels, EIAJ-01 to 05), 50 cable types and 78 device categories. |
 | Checks | Live validation (signal/connector compatibility, direction, duplicate IDs, over-used ports, unbalanced run lengths, cable type vs signal, power overloads and daisy-chains, rack clashes) plus rule-based design advice (e.g. "move this DI box from the vocal mic to the guitar"). |
 | Cables | Editable cable schedule, run sheet, cut list (with allowance), cable inventory by type/ends/colour/length, bulk renumber and auto-label. |
 | Inventory | Live BOM (by model, zone, rack or type, including cables) and the full itemised inventory with serial numbers. |

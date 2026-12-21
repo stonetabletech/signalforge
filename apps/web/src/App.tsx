@@ -16,6 +16,8 @@ import { LibraryPanel } from './components/LibraryPanel';
 import { Inspector } from './components/Inspector';
 import { ChatPanel } from './components/ChatPanel';
 import { AddDeviceDialog } from './components/AddDeviceDialog';
+import { AddItemMenu } from './components/AddItemMenu';
+import { CableBuilderDialog } from './components/CableBuilderDialog';
 import { CustomDeviceBuilder } from './components/CustomDeviceBuilder';
 import { ImportBomDialog, PhotoIdentifyDialog, ProjectsDialog, SettingsDialog } from './components/Dialogs';
 import { Rack3D } from './components/Rack3D';
@@ -119,9 +121,7 @@ export function App() {
             <Loader2 size={13} className="spin" /> {running} researching
           </span>
         )}
-        <button className="primary" onClick={() => openDialog('addDevice', true)}>
-          <Plus size={15} /> Add device
-        </button>
+        <AddItemMenu />
         <button onClick={() => openDialog('importBom', true)} title="Paste or upload an equipment list / BOM / invoice">
           <Upload size={14} /> Import list
         </button>
@@ -171,6 +171,7 @@ export function App() {
       {dialogs.account && <AccountDialog />}
       {dialogs.share && <ShareDialog projectId={dialogs.share} />}
       {dialogs.rack3d && <Rack3D />}
+      {dialogs.cableBuilder && <CableBuilderDialog kind={dialogs.cableBuilder.kind} />}
     </div>
   );
 }

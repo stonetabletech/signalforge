@@ -224,7 +224,23 @@ export interface CableEnd {
   connector?: ConnectorId;
 }
 
-export type CableKind = 'cable' | 'direct' | 'wireless';
+/**
+ * 'cable'   - a cable with a connector on each end.
+ * 'adapter' - a passive adapter / gender changer (e.g. XLR female to 1/4" male): drawn like a very short cable.
+ * 'direct'  - a device's own plug / captive lead mating straight into another port, no separate item.
+ * 'wireless' - a radio link.
+ */
+export type CableKind = 'cable' | 'adapter' | 'direct' | 'wireless';
+/** The two ends of a cable: 'from' is end A, 'to' is end B. */
+export type CableEndKey = 'from' | 'to';
+
+/** An end of a cable that is not plugged into a device: where it lies on the schematic, and what it is plugged into, if anything. */
+export interface LooseEnd {
+  x: number;
+  y: number;
+  /** Plugged into another cable's (or adapter's) end - both ends record the join. */
+  joined?: { cableId: Id; end: CableEndKey };
+}
 export type CableStatus = 'active' | 'spare' | 'faulty' | 'planned';
 
 export interface Cable {
@@ -238,11 +254,16 @@ export interface Cable {
   to?: CableEnd;
   /** Signal override - normally derived from the source port. */
   signal?: SignalTypeId;
-  /** Connector types of a loose (unconnected) cable in stock - used until both ends are plugged in. */
+  /** Connector at an end that is not plugged into a device (a = from end, b = to end). */
   stockEnds?: { a?: ConnectorId; b?: ConnectorId };
+  /**
+   * Ends that are not plugged into a device but are drawn on the schematic (floating, or plugged
+   * into another cable/adapter). A cable with no device ends and no loose ends is stock, not drawn.
+   */
+  loose?: { from?: LooseEnd; to?: LooseEnd };
   cableTypeId?: CableTypeId;
   lengthM?: number;
-  /** Physical jacket colour. */
+  /** The cable's colour code (jacket / tape colour) - shown in its properties; does not change how the line is drawn. */
   color?: string;
   colorName?: string;
   manufacturer?: string;

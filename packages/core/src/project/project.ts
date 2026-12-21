@@ -1,8 +1,10 @@
 import type {
-  Cable, DeviceInstance, DeviceModel, Id, Project, ProjectSettings, ResolvedPort, SignalFamily, SignalTypeId, Zone,
+  Cable, CableEnd, CableEndKey, DeviceInstance, DeviceModel, Id, Project, ProjectSettings, ResolvedPort, SignalFamily, SignalTypeId, Zone,
 } from '../model/types';
 import { getSignal } from '../catalog/signals';
 import { getCategory } from '../catalog/categories';
+import { getCableType } from '../catalog/cableTypes';
+import { getConnector } from '../catalog/connectors';
 
 export const SCHEMA_VERSION = 1;
 
@@ -132,14 +134,140 @@ export function buildConnectionIndex(project: Project): Map<string, Cable[]> {
   return idx;
 }
 
-/** The signal a cable carries: explicit override, else the driving (output) port's signal. */
+// ------------------------------------------------------------------ cable ends & runs
+
+export const otherEnd = (e: CableEndKey): CableEndKey => (e === 'from' ? 'to' : 'from');
+
+/** The connector on one end of a cable (whether or not that end is plugged in). */
+export function endConnector(cable: Cable, end: CableEndKey): string | undefined {
+  return cable[end]?.connector ?? (end === 'from' ? cable.stockEnds?.a : cable.stockEnds?.b);
+}
+
+/** Set the connector on one end of a cable. */
+export function setEndConnector(cable: Cable, end: CableEndKey, connector: string | undefined) {
+  const e = cable[end];
+  if (e) e.connector = connector || undefined;
+  const key = end === 'from' ? 'a' : 'b';
+  if (e) {
+    if (cable.stockEnds) delete cable.stockEnds[key];
+  } else {
+    cable.stockEnds = { ...(cable.stockEnds ?? {}), [key]: connector || undefined };
+  }
+  if (cable.stockEnds && !cable.stockEnds.a && !cable.stockEnds.b) delete cable.stockEnds;
+}
+
+/** The cable end that this end is plugged into (cable-to-cable / adapter joins), if both sides agree it still exists. */
+export function joinedEnd(project: Project, cable: Cable, end: CableEndKey): { cable: Cable; end: CableEndKey } | undefined {
+  const j = cable.loose?.[end]?.joined;
+  const other = j ? project.cables[j.cableId] : undefined;
+  if (!j || !other || other.id === cable.id && j.end === end) return undefined;
+  return { cable: other, end: j.end };
+}
+
+/** What an end is doing: plugged into a device, plugged into another cable, lying loose on the schematic, or not drawn at all. */
+export function endState(project: Project, cable: Cable, end: CableEndKey): 'device' | 'joined' | 'loose' | 'none' {
+  if (cable[end]) return 'device';
+  if (joinedEnd(project, cable, end)) return 'joined';
+  return cable.loose?.[end] ? 'loose' : 'none';
+}
+
+/** Is the cable drawn on the schematic? Every end must be on a device port or placed on the canvas. */
+export function isCableOnSchematic(project: Project, cable: Cable): boolean {
+  return (['from', 'to'] as const).every((e) => (cable[e] ? !!project.devices[cable[e]!.deviceId] : !!cable.loose?.[e]));
+}
+
+export interface RunSegment {
+  cable: Cable;
+  /** The end of this cable nearer the start of the run. */
+  enter: CableEndKey;
+  exit: CableEndKey;
+}
+
+export interface CableRun {
+  /** The cables and adapters joined end to end, in order. A lone cable is a run of one. */
+  segments: RunSegment[];
+  /** Device port at the start / end of the run (when plugged in). */
+  start?: CableEnd;
+  end?: CableEnd;
+  /** Total length of the cables in the run (metres), when any are known. */
+  lengthM?: number;
+  /** The run loops back on itself. */
+  closed: boolean;
+}
+
+/**
+ * Follow joins from a cable in both directions: 4 x 10 m XLR cables plugged into
+ * each other between two devices are one run from the first device to the second.
+ */
+export function cableRun(project: Project, cableOrId: Cable | string): CableRun {
+  const first = typeof cableOrId === 'string' ? project.cables[cableOrId] : cableOrId;
+  if (!first) return { segments: [], closed: false };
+  const seen = new Set<string>([first.id]);
+  let closed = false;
+  // Walk backwards from the 'from' end.
+  const before: RunSegment[] = [];
+  let cur = joinedEnd(project, first, 'from');
+  while (cur) {
+    if (seen.has(cur.cable.id)) { closed = true; break; }
+    seen.add(cur.cable.id);
+    before.unshift({ cable: cur.cable, enter: otherEnd(cur.end), exit: cur.end });
+    cur = joinedEnd(project, cur.cable, otherEnd(cur.end));
+  }
+  const after: RunSegment[] = [];
+  cur = joinedEnd(project, first, 'to');
+  while (cur) {
+    if (seen.has(cur.cable.id)) { closed = true; break; }
+    seen.add(cur.cable.id);
+    after.push({ cable: cur.cable, enter: cur.end, exit: otherEnd(cur.end) });
+    cur = joinedEnd(project, cur.cable, otherEnd(cur.end));
+  }
+  const segments = [...before, { cable: first, enter: 'from' as const, exit: 'to' as const }, ...after];
+  const s0 = segments[0], sN = segments[segments.length - 1];
+  const lengths = segments.map((x) => x.cable.lengthM).filter((x): x is number => typeof x === 'number');
+  return {
+    segments,
+    start: closed ? undefined : s0.cable[s0.enter],
+    end: closed ? undefined : sN.cable[sN.exit],
+    lengthM: lengths.length ? +lengths.reduce((a, b) => a + b, 0).toFixed(2) : undefined,
+    closed,
+  };
+}
+
+/**
+ * Where a cable plugged into this port leads: the device port at the far end of its run
+ * (through any cables/adapters joined to it). Undefined when the far end is not plugged in.
+ */
+export function farEndOf(project: Project, cable: Cable, deviceId: Id, portId: Id): CableEnd | undefined {
+  const run = cableRun(project, cable);
+  if (run.start && run.start.deviceId === deviceId && run.start.portId === portId) return run.end;
+  if (run.end && run.end.deviceId === deviceId && run.end.portId === portId) return run.start;
+  return undefined;
+}
+
+/** The signal a cable carries: explicit override, else the driving (output) port's signal along its run. */
 export function cableSignal(project: Project, cable: Cable): SignalTypeId {
   if (cable.signal) return cable.signal;
-  const a = cable.from ? getPort(project, cable.from.deviceId, cable.from.portId) : undefined;
-  const b = cable.to ? getPort(project, cable.to.deviceId, cable.to.portId) : undefined;
+  let fromEnd = cable.from, toEnd = cable.to;
+  if (cable.id && cable.loose && project.cables[cable.id] && (!fromEnd || !toEnd)) {
+    const run = cableRun(project, cable.id);
+    const runSignal = run.segments.find((s) => s.cable.signal)?.cable.signal;
+    if (runSignal) return runSignal;
+    fromEnd ??= run.start;
+    toEnd ??= run.end;
+  }
+  const a = fromEnd ? getPort(project, fromEnd.deviceId, fromEnd.portId) : undefined;
+  const b = toEnd ? getPort(project, toEnd.deviceId, toEnd.portId) : undefined;
   if (a && a.direction === 'out') return a.signal;
   if (b && b.direction === 'out') return b.signal;
-  return a?.signal ?? b?.signal ?? 'other';
+  if (a || b) return a?.signal ?? b!.signal;
+  // Nothing plugged in yet: go by the cable type, else by the connectors.
+  const ct = getCableType(cable.cableTypeId);
+  if (ct?.carries.length) return ct.carries[0];
+  for (const e of ['from', 'to'] as const) {
+    const sig = getConnector(endConnector(cable, e))?.typicalSignals[0];
+    if (sig) return sig;
+  }
+  return 'other';
 }
 
 export function cableFamily(project: Project, cable: Cable): SignalFamily {
@@ -197,8 +325,8 @@ export function traceSource(project: Project, deviceId: Id, portId: Id, maxHops 
     seen.add(k);
     const cables = idx.get(k) ?? [];
     const c = cables[0];
-    if (!c || !c.from || !c.to) break;
-    const other = c.from.deviceId === cur.deviceId && c.from.portId === cur.portId ? c.to : c.from;
+    const other = c ? farEndOf(project, c, cur.deviceId, cur.portId) : undefined;
+    if (!c || !other) break;
     path.push({ deviceId: other.deviceId, portId: other.portId, cableId: c.id });
     const peers = passThroughPeers(project, other.deviceId, other.portId);
     if (!peers.length) break;

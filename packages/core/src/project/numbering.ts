@@ -1,7 +1,7 @@
 import type { Cable, CategoryId, Id, Project } from '../model/types';
 import { FAMILY_INFO, getSignal } from '../catalog/signals';
 import { getCategory } from '../catalog/categories';
-import { cableSignal, getPort } from './project';
+import { cableRun, cableSignal, getPort } from './project';
 
 export interface NumberContext {
   fam?: string;
@@ -95,5 +95,12 @@ export function autoCableLabel(project: Project, cable: Cable): string {
     const user = d?.portLabels?.[end.portId];
     return `${d?.tag ?? '?'} ${user || p?.name || ''}`.trim();
   };
+  if (project.cables[cable.id] && cable.loose) {
+    const run = cableRun(project, cable.id);
+    if (run.segments.length > 1) {
+      const i = run.segments.findIndex((x) => x.cable.id === cable.id);
+      return `${side(run.start)} > ${side(run.end)} (${i + 1}/${run.segments.length})`;
+    }
+  }
   return `${side(cable.from)} > ${side(cable.to)}`;
 }

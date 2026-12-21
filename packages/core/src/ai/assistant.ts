@@ -9,7 +9,7 @@ import { CABLE_TYPES } from '../catalog/cableTypes';
 import { CATEGORIES, getCategory } from '../catalog/categories';
 import { FAMILY_INFO, getSignal } from '../catalog/signals';
 import { connectorName } from '../catalog/connectors';
-import { buildConnectionIndex, cableSignal, getDevicePorts, getPort, portKey, sortedCables, sortedDevices, zoneName } from '../project/project';
+import { buildConnectionIndex, cableSignal, farEndOf, getDevicePorts, getPort, portKey, sortedCables, sortedDevices, zoneName } from '../project/project';
 import { DEVICE_SPEC_SCHEMA } from './deviceSpec';
 
 export interface ToolDef {
@@ -221,7 +221,7 @@ export function deviceDetail(project: Project, deviceId: string): string {
   for (const p of getDevicePorts(project, d)) {
     const cs = idx.get(portKey(d.id, p.id)) ?? [];
     const conn = cs.map((c) => {
-      const o = c.from?.deviceId === d.id && c.from.portId === p.id ? c.to : c.from;
+      const o = farEndOf(project, c, d.id, p.id);
       return o ? `${c.number} -> ${project.devices[o.deviceId]?.tag}:${getPort(project, o.deviceId, o.portId)?.name}` : c.number;
     }).join(', ');
     lines.push(`- ${p.id} | ${p.name}${d.portLabels?.[p.id] ? ' (' + d.portLabels[p.id] + ')' : ''} | ${p.group ?? ''} | ${p.direction} | ${p.signal} | ${p.connector} (${connectorName(p.connector)}) | ${conn || 'free'}`);

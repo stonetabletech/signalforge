@@ -407,3 +407,125 @@ label.btn.disabled { opacity: 0.45; cursor: default; }
 .member-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .member-list > .row { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel2); gap: 8px; align-items: center; }
 .proj .pill { margin-left: 6px; }
+
+/* ---------- cables with free ends, adapters, connector picker ---------- */
+.between { justify-content: space-between; }
+.w120 { width: 120px; }
+label.check { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+button.big { padding: 7px 18px; font-size: 14px; }
+.ln.thick { border-top-width: 5px; border-radius: 3px; }
+.cc-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; border: 1px solid #0008; }
+
+/* Add item menu */
+.menu-wrap { position: relative; }
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 900; min-width: 290px; background: var(--panel); border: 1px solid var(--border2); border-radius: 8px; box-shadow: 0 12px 34px #000b; padding: 4px; display: flex; flex-direction: column; }
+.menu > button { display: flex; gap: 10px; align-items: flex-start; text-align: left; background: none; border: 1px solid transparent; padding: 8px 10px; border-radius: 6px; }
+.menu > button:hover { background: var(--panel2); border-color: var(--border2); }
+.menu > button svg { margin-top: 2px; flex: none; color: var(--accent); }
+.menu > button span { display: flex; flex-direction: column; gap: 1px; }
+.menu > button small { color: var(--muted); font-size: 11px; }
+
+/* Free cable ends on the schematic */
+.cend { position: relative; display: flex; align-items: center; justify-content: center; border-radius: 5px; outline: 2px solid transparent; outline-offset: 2px; cursor: grab; }
+.cend:hover { background: #ffffff0d; }
+.cend.sel { outline-color: var(--accent) !important; }
+.cend.joint { gap: 0; }
+.cplug { position: relative; display: block; width: 18px; height: 12px; border: 2px solid; border-radius: 3px; background: var(--bg); }
+.cplug.unknown { border-style: dashed; }
+.cplug.female.tip-right { border-right-width: 0; border-radius: 3px 0 0 3px; }
+.cplug.female.tip-left { border-left-width: 0; border-radius: 0 3px 3px 0; }
+.cplug .pins { position: absolute; top: 2px; width: 5px; height: 4px; border-radius: 1px; }
+.cplug.tip-right .pins { right: -7px; }
+.cplug.tip-left .pins { left: -7px; }
+.cend.adapter .cplug { border-radius: 1px; width: 20px; }
+.cend-h.hidden { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: none; }
+.cend-h.tip { width: 9px; height: 9px; background: var(--bg); border: 2px solid; cursor: crosshair; }
+.cend-h.tip:hover { box-shadow: 0 0 0 3px #38bdf866; }
+.cend-label { position: absolute; top: 50%; transform: translateY(-50%); font-size: 9px; color: var(--muted); white-space: nowrap; pointer-events: none; background: #0b1220cc; padding: 0 3px; border-radius: 3px; }
+.cend-label.r { left: calc(100% + 10px); }
+.cend-label.l { right: calc(100% + 10px); }
+.cend-bang { position: absolute; top: -9px; right: -6px; width: 13px; height: 13px; border-radius: 50%; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; pointer-events: none; }
+
+/* Selected cable: actions and end chips */
+.edge-actions { position: absolute; pointer-events: all; display: flex; gap: 4px; z-index: 10; }
+.edge-actions button { padding: 2px 6px; font-size: 11px; background: var(--panel); }
+.edge-end { position: absolute; pointer-events: all; font-size: 10px; padding: 1px 6px; border-radius: 8px; background: var(--panel); border: 1px solid; white-space: nowrap; cursor: pointer; z-index: 9; }
+.edge-end:hover { background: var(--panel2); color: #e0f2fe; }
+.edge-label.adapter { font-weight: 600; }
+
+/* Legend: editable signal colours */
+.legend { width: max-content; }
+.legend > .legend-colors { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding-bottom: 4px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
+.legend-color { display: flex; align-items: center; gap: 6px; cursor: pointer; position: relative; }
+.legend-color input[type='color'] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; padding: 0; border: none; }
+.legend-color:hover { color: #e0f2fe; }
+.ln.solid { border-top-width: 3px; }
+.legend-colors button.link { font-size: 11px; display: inline-flex; gap: 3px; align-items: center; margin-top: 2px; }
+
+/* Settings: signal colours */
+.sig-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.sig-color { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.sig-color input[type='color'] { width: 34px; height: 22px; padding: 0; border-radius: 4px; cursor: pointer; }
+
+/* Inspector: cable ends */
+.cable-end.hl { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.cable-end > .small { margin: 3px 0 5px; }
+.mate { font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid; white-space: nowrap; }
+.mate.ok { color: #86efac; border-color: #166534; background: #052e16; }
+.mate.warn { color: #fcd34d; border-color: #92400e; background: #2d1b04; }
+.mate.bad { color: #fecaca; border-color: #7f1d1d; background: #3b1219; }
+.run-box { padding: 6px 8px; border: 1px dashed var(--border2); border-radius: var(--radius); margin: 4px 0; line-height: 1.6; }
+
+/* Connector picker (gender + searchable type list) */
+.end-picker { display: flex; gap: 6px; align-items: flex-end; }
+.end-picker.stacked { flex-direction: column; align-items: stretch; }
+.ep-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ep-field select { min-width: 96px; }
+.end-picker:not(.stacked) > .ep-field:first-child { flex: none; width: 104px; }
+.ep-label { font-size: 11px; color: var(--muted); }
+.fam-btn { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; text-align: left; background: var(--bg); min-height: 30px; }
+.fam-btn-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fam-pop { position: fixed; z-index: 2000; background: var(--panel); border: 1px solid var(--border2); border-radius: 8px; box-shadow: 0 16px 44px #000d; display: flex; flex-direction: column; min-width: 300px; overflow: hidden; }
+.fam-pop-head { display: flex; gap: 6px; padding: 6px; border-bottom: 1px solid var(--border); background: var(--panel2); }
+.fam-search { flex: 1; display: flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--border2); border-radius: 6px; padding: 0 8px; color: var(--muted); }
+.fam-search input { flex: 1; border: none; background: transparent; padding: 6px 0; outline: none !important; min-width: 0; }
+.fam-pop-head select { max-width: 45%; }
+.fam-list { list-style: none; margin: 0; padding: 4px; overflow-y: auto; flex: 1; }
+.fam-cat { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); padding: 8px 8px 3px; position: sticky; top: -4px; background: var(--panel); }
+.fam-item { padding: 5px 8px; border-radius: 5px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+.fam-item.active { background: #0c3550; }
+.fam-item.current .fam-name { color: var(--accent); }
+.fam-name { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.fam-common { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.fam-common.c1 { background: #22c55e; }
+.fam-common.c2 { background: #eab308; }
+.fam-common.c3 { background: #64748b; }
+.fam-tag { margin-left: auto; font-size: 10px; color: var(--muted); border: 1px solid var(--border2); border-radius: 8px; padding: 0 5px; white-space: nowrap; }
+.fam-sig { font-size: 11px; color: var(--muted); padding-left: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fam-empty { padding: 14px; color: var(--muted); font-size: 12px; text-align: center; }
+
+/* Cable / adapter builder */
+.cb-presets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 10px; }
+.cb-diagram { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(240px, 1.3fr) minmax(220px, 1fr); gap: 12px; align-items: center; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); margin-bottom: 10px; }
+.cb-end { display: flex; flex-direction: column; gap: 6px; }
+.cb-end-title { font-weight: 600; font-size: 13px; }
+.cb-wire { position: relative; display: flex; align-items: center; justify-content: center; padding: 34px 0; }
+.cb-plug { flex: none; width: 30px; height: 20px; border: 3px solid; border-radius: 4px; background: var(--bg); position: relative; }
+.cb-plug.none { border-style: dashed; opacity: .6; }
+.cb-plug.male.a::before, .cb-plug.male.b::after { content: ''; position: absolute; top: 4px; width: 8px; height: 6px; background: inherit; border-radius: 1px; }
+.cb-plug.male.a::before { left: -11px; }
+.cb-plug.male.b::after { right: -11px; }
+.cb-plug.female.a { border-left-width: 0; border-radius: 0 4px 4px 0; }
+.cb-plug.female.b { border-right-width: 0; border-radius: 4px 0 0 4px; }
+.cb-line { flex: 1; height: 5px; border-radius: 3px; min-width: 60px; }
+.cb-body { flex: 1; max-width: 120px; text-align: center; font-size: 11px; color: var(--muted); border: 3px solid; border-radius: 6px; padding: 4px 6px; background: var(--bg); }
+.cb-length { position: absolute; bottom: -2px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; }
+.cb-length select { width: 62px; }
+.cb-swap { position: absolute; top: 0; left: 50%; transform: translateX(-50%); }
+.cb-note { font-size: 12px; padding: 6px 10px; border-radius: var(--radius); margin: 0 0 8px; }
+.cb-note.warn { color: #fcd34d; background: #2d1b04; border: 1px solid #92400e; }
+.swatch.none { background: repeating-linear-gradient(45deg, transparent 0 4px, #64748b 4px 5px); }
+.swatch.custom { position: relative; overflow: hidden; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+.swatch.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; padding: 0; }
+@media (max-width: 860px) { .cb-diagram { grid-template-columns: 1fr; } }
+.react-flow__edgelabel-renderer { z-index: 2; }

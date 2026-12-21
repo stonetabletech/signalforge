@@ -1,7 +1,7 @@
 import type { DeviceInstance, Id, Project } from '../model/types';
 import { getSignal } from '../catalog/signals';
 import { getCategory } from '../catalog/categories';
-import { buildConnectionIndex, getDevicePorts, getPort, portKey, zoneName } from '../project/project';
+import { buildConnectionIndex, farEndOf, getDevicePorts, getPort, portKey, zoneName } from '../project/project';
 
 export const WATTS_TO_BTU = 3.412;
 
@@ -88,8 +88,8 @@ export function computePowerTree(project: Project): PowerTree {
       const isUsbPowered = m?.power?.source === 'usb' && (p.signal === 'usb' || p.signal === 'usb-power') && p.direction !== 'out';
       if (!isPowerIn && !isPoePd && !isUsbPowered) continue;
       for (const c of idx.get(portKey(d.id, p.id)) ?? []) {
-        if (!c.from || !c.to) continue;
-        const other = c.from.deviceId === d.id && c.from.portId === p.id ? c.to : c.from;
+        const other = farEndOf(project, c, d.id, p.id);
+        if (!other) continue;
         if (other.deviceId === d.id) continue;
         const op = getPort(project, other.deviceId, other.portId);
         if (!op) continue;

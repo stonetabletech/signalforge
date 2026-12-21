@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Download, FileUp, FolderOpen, Loader2, Plus, Trash2, Upload as UploadIcon, Users, XCircle } from 'lucide-react';
 import {
-  connectorName, ensureZone, getCategory, newId, nextCableNumber, nowIso, suggestCableType, type Cable,
+  FAMILY_INFO, SIGNAL_FAMILIES, connectorName, ensureZone, getCategory, newId, nextCableNumber, nowIso, suggestCableType, type Cable, type SignalFamily,
 } from '@signalforge/core';
 import { useStore } from '../store';
 import { api, uploadFiles, type BomItem, type ConnectorIdentification, type TrashRow, type Upload } from '../api';
 import { downloadText, safeName } from '../lib/download';
-import { jacketHex } from '../lib/colors';
+import { defaultFamilyColor, familyColor, familyColorOverrides, jacketHex } from '../lib/colors';
 import { Field, Modal } from './ui';
 import { UploadImg } from '../lib/uploads';
 
@@ -55,7 +55,7 @@ export function SettingsDialog() {
     ));
   };
   return (
-    <Modal title="Settings - AI connection" onClose={close} wide>
+    <Modal title="Settings" onClose={close} wide>
       <section>
         <h4>Google Gemini (free)</h4>
         <p className="small">
@@ -134,6 +134,7 @@ export function SettingsDialog() {
           On the free tier Google Search is only included with Gemini 2.5 Flash-Lite (about 500 searches a day), so research searches with that model and then the main model reads the manuals and writes the port list. If a model's free daily allowance runs out, SignalForge moves on to the next free model by itself. Research runs in the background, two at a time, while this page is open; if you close it, unfinished research starts again next time.
         </p>
       </section>
+      <SignalColorsSection />
       <div className="row">
         <span className="grow" />
         <button className="primary" onClick={() => void refreshSettings().then(close)}>
@@ -141,6 +142,42 @@ export function SettingsDialog() {
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** Line colour for each signal type on the schematic (saved in this browser). */
+function SignalColorsSection() {
+  useStore((s) => s.colorVersion);
+  const { setFamilyColor } = useStore.getState();
+  const overrides = familyColorOverrides();
+  return (
+    <section>
+      <h4>Signal line colours</h4>
+      <div className="sig-colors">
+        {SIGNAL_FAMILIES.map((f) => {
+          const fam = f as SignalFamily;
+          return (
+            <label key={f} className="sig-color">
+              <input type="color" value={familyColor(fam)} onChange={(e) => setFamilyColor(fam, e.target.value)} />
+              <span>{FAMILY_INFO[fam].name}</span>
+              {overrides[fam] && (
+                <button className="small link" onClick={(e) => (e.preventDefault(), setFamilyColor(fam, undefined))} title={`Back to the default (${defaultFamilyColor(fam)})`}>
+                  reset
+                </button>
+              )}
+            </label>
+          );
+        })}
+      </div>
+      <p className="muted small">
+        The colour of the lines on the schematic for each kind of signal. A cable's own colour code (set on the cable) is shown on its label and never changes the line.{' '}
+        {Object.keys(overrides).length > 0 && (
+          <button className="small link" onClick={() => setFamilyColor(undefined)}>
+            Reset all to default
+          </button>
+        )}
+      </p>
+    </section>
   );
 }
 

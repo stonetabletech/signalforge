@@ -89,6 +89,7 @@ export const SIGNAL_TYPES: SignalType[] = [
   s('usb-audio', 'USB audio', 'USB-A', 'data', true, 'USB class-compliant audio stream.'),
   s('thunderbolt', 'Thunderbolt', 'TB', 'data', true, 'Thunderbolt 3/4/5 (USB-C connector).'),
   s('lightning', 'Apple Lightning', 'LTNG', 'data', true, 'Apple Lightning data/charge.'),
+  s('firewire', 'FireWire (IEEE 1394)', 'FW', 'data', true, 'FireWire 400/800 data (older audio interfaces, DV cameras, drives).'),
   s('pcie', 'PCIe slot', 'PCIe', 'data', true, 'Internal expansion slot.'),
   s('ps2', 'PS/2', 'PS2', 'data', false, 'Legacy keyboard / mouse.'),
   s('storage', 'Storage (SATA/SD)', 'STOR', 'data', true, 'Storage media / interface.'),

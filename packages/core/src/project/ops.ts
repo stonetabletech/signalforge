@@ -10,6 +10,7 @@ import { getSignal } from '../catalog/signals';
 import { getCategory } from '../catalog/categories';
 import { ZONE_COLORS, getDevicePorts, getPort, newId, nowIso } from './project';
 import { nextCableNumber, nextDeviceTag, planCableRenumber } from './numbering';
+import { clearJoins } from './cableEnds';
 
 export function ensureModel(p: Project, model: DeviceModel): DeviceModel {
   if (!p.models[model.id]) p.models[model.id] = structuredClone(model);
@@ -137,12 +138,13 @@ export function connectPorts(p: Project, o: ConnectOptions): Cable {
 }
 
 export function removeCable(p: Project, cableId: Id) {
+  clearJoins(p, cableId);
   delete p.cables[cableId];
 }
 
 export function removeDevice(p: Project, deviceId: Id) {
   for (const c of Object.values(p.cables)) {
-    if (c.from?.deviceId === deviceId || c.to?.deviceId === deviceId) delete p.cables[c.id];
+    if (c.from?.deviceId === deviceId || c.to?.deviceId === deviceId) removeCable(p, c.id);
   }
   for (const d of Object.values(p.devices)) if (d.accessoryOf === deviceId) d.accessoryOf = undefined;
   const modelId = p.devices[deviceId]?.modelId;

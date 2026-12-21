@@ -9,7 +9,7 @@ import { getCableType } from '../catalog/cableTypes';
 import { getCategory } from '../catalog/categories';
 import { FAMILY_INFO, getSignal } from '../catalog/signals';
 import {
-  buildConnectionIndex, cableSignal, getDevicePorts, getPort, portKey, sortedCables, sortedDevices, zoneName,
+  buildConnectionIndex, cableSignal, endConnector, farEndOf, getDevicePorts, getPort, joinedEnd, portKey, sortedCables, sortedDevices, zoneName,
 } from '../project/project';
 import { powerReport } from './power';
 
@@ -61,17 +61,18 @@ export function bomReport(project: Project, grouping: BomGrouping = 'model'): Re
     add(group, d.modelId, d.tag, d.serialNumber, zone, 0);
     for (const mod of d.modules ?? []) add(group, mod.modelId, `${d.tag}/${mod.slot ?? 'card'}`, mod.serialNumber, zone, 0);
   }
-  // Physical cables are materials too (direct plug-ins and wireless links are not).
-  const cables = Object.values(project.cables).filter((c) => c.kind === 'cable');
+  // Physical cables and adapters are materials too (direct plug-ins and wireless links are not).
+  const cables = Object.values(project.cables).filter((c) => c.kind === 'cable' || c.kind === 'adapter');
   for (const c of cables) {
-    const ends = [c.from?.connector ?? c.stockEnds?.a, c.to?.connector ?? c.stockEnds?.b];
+    const ends = [endConnector(c, 'from'), endConnector(c, 'to')];
     const zone = c.from ? zoneName(project, project.devices[c.from.deviceId]?.zoneId) : '';
     const group = grouping === 'zone' ? zone : grouping === 'model' ? '' : 'Cables';
     const key = `${group}|cable|${c.cableTypeId ?? ''}|${ends.join('>')}|${c.lengthM ?? ''}`;
     let r = map.get(key);
     if (!r) {
       const type = getCableType(c.cableTypeId)?.name ?? 'Cable';
-      r = { key, group, manufacturer: '', model: `${type}, ${c.lengthM ? c.lengthM + ' m' : 'length not set'} (${ends.map((e) => connectorName(e)).join(' to ')})`, category: 'Cables & leads', cable: true, qty: 0, tags: [], serials: [], zones: new Set(), watts: 0 };
+      const model = c.kind === 'adapter' ? `Adapter: ${ends.map((e) => connectorName(e)).join(' to ')}` : `${type}, ${c.lengthM ? c.lengthM + ' m' : 'length not set'} (${ends.map((e) => connectorName(e)).join(' to ')})`;
+      r = { key, group, manufacturer: '', model, category: c.kind === 'adapter' ? 'Adapters' : 'Cables & leads', cable: true, qty: 0, tags: [], serials: [], zones: new Set(), watts: 0 };
       map.set(key, r);
     }
     r.qty++;
@@ -167,21 +168,25 @@ export function cableSchedule(project: Project): ReportTable {
     const td = c.to ? project.devices[c.to.deviceId] : undefined;
     const fp = c.from ? getPort(project, c.from.deviceId, c.from.portId) : undefined;
     const tp = c.to ? getPort(project, c.to.deviceId, c.to.portId) : undefined;
+    const joinedTo = (e: 'from' | 'to') => {
+      const j = joinedEnd(project, c, e);
+      return j ? `plugged into ${j.cable.kind === 'adapter' ? 'adapter' : 'cable'} ${j.cable.number}` : c.loose?.[e] ? '(loose)' : '';
+    };
     return {
       number: c.number,
       label: c.label ?? '',
       family: FAMILY_INFO[sig.family].name,
       signal: sig.name,
-      type: c.kind === 'direct' ? 'Direct / adapter' : c.kind === 'wireless' ? 'Wireless' : getCableType(c.cableTypeId)?.name ?? '',
+      type: c.kind === 'direct' ? 'Direct plug-in' : c.kind === 'adapter' ? 'Adapter' : c.kind === 'wireless' ? 'Wireless' : getCableType(c.cableTypeId)?.name ?? '',
       length: c.lengthM ?? '',
       color: c.colorName ?? c.color ?? '',
-      fromDevice: fd ? `${fd.tag}${fd.name ? ' ' + fd.name : ''}` : '',
+      fromDevice: fd ? `${fd.tag}${fd.name ? ' ' + fd.name : ''}` : joinedTo('from'),
       fromPort: fp ? (fd?.portLabels?.[fp.id] ? `${fp.name} (${fd.portLabels[fp.id]})` : fp.name) : '',
-      fromConn: connectorName(c.from?.connector),
+      fromConn: connectorName(endConnector(c, 'from')),
       fromZone: zoneName(project, fd?.zoneId),
-      toDevice: td ? `${td.tag}${td.name ? ' ' + td.name : ''}` : '',
+      toDevice: td ? `${td.tag}${td.name ? ' ' + td.name : ''}` : joinedTo('to'),
       toPort: tp ? (td?.portLabels?.[tp.id] ? `${tp.name} (${td.portLabels[tp.id]})` : tp.name) : '',
-      toConn: connectorName(c.to?.connector),
+      toConn: connectorName(endConnector(c, 'to')),
       toZone: zoneName(project, td?.zoneId),
       bundle: c.bundleId ? project.bundles[c.bundleId]?.name ?? '' : '',
       status: c.status,
@@ -254,7 +259,7 @@ export function patchSheet(project: Project, deviceId: Id): ReportTable {
   const rows = getDevicePorts(project, d).map((p) => {
     const cs = idx.get(portKey(d.id, p.id)) ?? [];
     const c = cs[0];
-    const other = c ? (c.from?.deviceId === d.id && c.from.portId === p.id ? c.to : c.from) : undefined;
+    const other = c ? farEndOf(project, c, d.id, p.id) : undefined;
     const od = other ? project.devices[other.deviceId] : undefined;
     const op = other ? getPort(project, other.deviceId, other.portId) : undefined;
     return {
@@ -372,10 +377,10 @@ export function cableInventory(project: Project): ReportTable {
   for (const c of sortedCables(project)) {
     if (c.kind === 'wireless') continue;
     const isDirect = c.kind === 'direct';
-    const item = isDirect ? 'Direct plug-in (adapter/dongle/captive lead)' : getCableType(c.cableTypeId)?.name ?? 'Unspecified cable';
+    const item = isDirect ? 'Direct plug-in (adapter/dongle/captive lead)' : c.kind === 'adapter' ? 'Adapter' : getCableType(c.cableTypeId)?.name ?? 'Unspecified cable';
     const ends = [connectorName(c.from?.connector ?? c.stockEnds?.a), connectorName(c.to?.connector ?? c.stockEnds?.b)].sort().join(' <> ');
     const color = c.colorName ?? c.color ?? '';
-    const length = c.lengthM != null ? `${c.lengthM}` : '?';
+    const length = c.kind === 'adapter' ? '-' : c.lengthM != null ? `${c.lengthM}` : '?';
     if (isDirect) continue; // adapters are devices; they appear in the equipment inventory
     const key = `${item}|${ends}|${color}|${length}`;
     const g = groups.get(key) ?? { item, ends, color, length, qty: 0, inUse: 0, spare: 0, faulty: 0, ids: [] };
@@ -390,7 +395,7 @@ export function cableInventory(project: Project): ReportTable {
   return {
     id: 'cable-inventory',
     title: 'Cable inventory',
-    subtitle: 'Every cable by type, ends, colour and length (adapters, dongles and DI boxes are listed with the equipment)',
+    subtitle: 'Every cable and adapter by type, ends, colour and length (powered converters, dongles and DI boxes are listed with the equipment)',
     columns: [
       { key: 'item', label: 'Cable', width: 22 }, { key: 'ends', label: 'Ends', width: 30 }, { key: 'color', label: 'Colour', width: 8 }, { key: 'length', label: 'Len (m)', width: 7, align: 'right' },
       { key: 'qty', label: 'Qty', width: 5, align: 'right' }, { key: 'inUse', label: 'In use', width: 6, align: 'right' }, { key: 'spare', label: 'Spare', width: 6, align: 'right' },

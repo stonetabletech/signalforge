@@ -7,7 +7,7 @@ import type { Cable, DeviceInstance, Id, Project } from '../model/types';
 import { getCategory } from '../catalog/categories';
 import { getSignal } from '../catalog/signals';
 import { getConnector } from '../catalog/connectors';
-import { buildConnectionIndex, cableSignal, deviceLabel, getDevicePorts, getPort, portKey } from '../project/project';
+import { buildConnectionIndex, cableSignal, deviceLabel, farEndOf, getDevicePorts, getPort, portKey } from '../project/project';
 import { computePowerTree } from '../reports/power';
 
 export interface Suggestion {
@@ -22,12 +22,8 @@ export interface Suggestion {
 
 const role = (p: Project, d: DeviceInstance | undefined) => (d ? getCategory(p.models[d.modelId]?.category).role : undefined);
 
-function otherEnd(c: Cable, deviceId: Id, portId: Id) {
-  if (!c.from || !c.to) return undefined;
-  return c.from.deviceId === deviceId && c.from.portId === portId ? c.to : c.from;
-}
-
 export function adviseDesign(project: Project): Suggestion[] {
+  const otherEnd = (c: Cable, deviceId: Id, portId: Id) => farEndOf(project, c, deviceId, portId);
   const out: Suggestion[] = [];
   const idx = buildConnectionIndex(project);
   const devices = Object.values(project.devices).filter((d) => d.status === 'active');

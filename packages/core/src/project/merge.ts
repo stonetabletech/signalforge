@@ -75,6 +75,21 @@ export function repairProject(p: Project, sources: (Project | undefined)[] = [])
     }
     if (c.bundleId && !p.bundles[c.bundleId]) delete c.bundleId;
   }
+  // Cable-to-cable joins must point at an end that exists and points back.
+  for (const c of Object.values(p.cables)) {
+    for (const e of ['from', 'to'] as const) {
+      const le = c.loose?.[e];
+      if (!le) continue;
+      if (c[e]) {
+        delete c.loose![e];
+        continue;
+      }
+      const j = le.joined;
+      const back = j ? p.cables[j.cableId]?.loose?.[j.end]?.joined : undefined;
+      if (j && (!back || back.cableId !== c.id || back.end !== e)) delete le.joined;
+    }
+    if (c.loose && !c.loose.from && !c.loose.to) delete c.loose;
+  }
   return p;
 }
 

@@ -6,9 +6,11 @@
 import { create } from 'zustand';
 import { produce, setAutoFreeze } from 'immer';
 import {
-  addDevice, connectPorts, createProject, ensureModel, getCategory, mergeProjects, migrateProject, modelKey, newId, nextDeviceTag, removeCable, removeDevice,
-  resolveCategoryId, validateCable, type AddDeviceOptions, type AiAnalysis, type DeviceModel, type Id, type Project, type SignalFamily,
+  addDevice, connectPorts, createProject, duplicateCable, ensureModel, getCategory, mergeProjects, migrateProject, modelKey, newId, nextDeviceTag, removeCable, removeDevice,
+  resolveCategoryId, validateCable, type AddDeviceOptions, type AiAnalysis, type DeviceModel, type EndRef, type Id, type Project, type SignalFamily,
 } from '@signalforge/core';
+import { setFamilyColorOverride } from './lib/colors';
+import { schematicBridge } from './lib/schematicBridge';
 import { api, ApiError, splitSerial, type Job, type ProjectSummary, type PublicSettings } from './api';
 import { cloudState, startCloud, type CloudState } from './backend/sync';
 import { syncDb } from './backend/storage';
@@ -21,6 +23,8 @@ export type ColorBy = 'signal' | 'jacket' | 'zone';
 export interface Selection {
   devices: Id[];
   cables: Id[];
+  /** Cable ends clicked on the schematic (a joint selects both of its ends). */
+  ends?: EndRef[];
 }
 export interface Toast {
   id: number;
@@ -55,6 +59,8 @@ interface Dialogs {
   account?: boolean;
   /** Sharing a project (its id). */
   share?: Id;
+  /** Build a new cable or adapter. */
+  cableBuilder?: { kind: 'cable' | 'adapter' };
 }
 
 interface State {
@@ -69,6 +75,8 @@ interface State {
   showZones: boolean;
   /** Port name size on panel drawings, px (kept per browser). */
   portLabelPx: number;
+  /** Goes up whenever a signal colour is changed (redraws the schematic). */
+  colorVersion: number;
   past: Project[];
   future: Project[];
   lastCoalesce?: { key: string; at: number };
@@ -105,6 +113,7 @@ interface State {
   setColorBy(c: ColorBy): void;
   toggleZones(): void;
   setPortLabelPx(px: number): void;
+  setFamilyColor(f: SignalFamily | undefined, color?: string): void;
   toast(text: string, kind?: Toast['kind']): void;
   dismissToast(id: number): void;
   openDialog<K extends keyof Dialogs>(k: K, v: Dialogs[K]): void;
@@ -119,6 +128,8 @@ interface State {
   trackJob(job: Job): void;
   connect(from: { deviceId: Id; portId: Id }, to: { deviceId: Id; portId: Id }): Id | undefined;
   deleteSelection(): void;
+  /** Copy cables (new IDs, ends free, placed just below the originals). */
+  duplicateCables(ids: Id[]): void;
   runAnalysis(focus?: string, budget?: number): Promise<void>;
 }
 
@@ -144,6 +155,7 @@ export const useStore = create<State>()((set, get) => ({
     const v = Number(localStorage.getItem('sf:portLabelPx'));
     return v >= PORT_FONT.min && v <= PORT_FONT.max ? v : PORT_FONT.def;
   })(),
+  colorVersion: 0,
   past: [],
   future: [],
   saveState: 'saved',
@@ -284,7 +296,7 @@ export const useStore = create<State>()((set, get) => ({
     localStorage.setItem('sf:view', view);
     set({ view });
   },
-  select: (sel) => set({ selection: { devices: sel.devices ?? [], cables: sel.cables ?? [] } }),
+  select: (sel) => set({ selection: { devices: sel.devices ?? [], cables: sel.cables ?? [], ends: sel.ends?.length ? sel.ends : undefined } }),
   focusDevices: (ids) => set({ selection: { devices: ids, cables: [] }, focus: { deviceIds: ids, nonce: Date.now() }, view: 'schematic' }),
   setFamily: (family) => set({ family }),
   setColorBy: (colorBy) => set({ colorBy }),
@@ -293,6 +305,10 @@ export const useStore = create<State>()((set, get) => ({
     const v = Math.min(PORT_FONT.max, Math.max(PORT_FONT.min, px));
     localStorage.setItem('sf:portLabelPx', String(v));
     set({ portLabelPx: v });
+  },
+  setFamilyColor: (f, color) => {
+    setFamilyColorOverride(f, color);
+    set({ colorVersion: get().colorVersion + 1 });
   },
 
   toast(text, kind = 'info') {
@@ -396,6 +412,25 @@ export const useStore = create<State>()((set, get) => ({
       if (worst) get().toast(`${c.number}: ${worst.message}${worst.fix ? ' - ' + worst.fix : ''}`, worst.severity === 'error' ? 'error' : 'warn');
     }
     return id;
+  },
+
+  duplicateCables(ids) {
+    const made: Id[] = [];
+    get().update((p) => {
+      for (const id of ids) {
+        const at = (e: 'from' | 'to') => {
+          const xy = schematicBridge.endPosition?.(id, e);
+          return xy ? { x: xy.x + 30, y: xy.y + 50 } : undefined;
+        };
+        const c = duplicateCable(p, id, { from: at('from'), to: at('to') });
+        if (c) made.push(c.id);
+      }
+    });
+    if (made.length) {
+      set({ selection: { devices: [], cables: made } });
+      const p = get().project!;
+      get().toast(`Copied as ${made.map((id) => p.cables[id]?.number).join(', ')} - its ends are free, drag them onto ports.`, 'ok');
+    }
   },
 
   deleteSelection() {

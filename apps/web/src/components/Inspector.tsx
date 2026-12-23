@@ -134,8 +134,16 @@ function DeviceInspector({ project, device }: { project: Project; device: Device
             <TextInput value={device.location} placeholder="e.g. under the stage, left side" onCommit={(v) => setDev({ location: v || undefined })} />
           </Field>
           <Field label="Drawing">
-            <select value={device.display?.mode ?? 'block'} onChange={(e) => setDev({ display: { ...(device.display ?? {}), mode: e.target.value as 'block' | 'panel' } })}>
+            <select
+              value={device.display?.mode === 'panel' ? 'panel' : device.display?.flipped ? 'block-flipped' : 'block'}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDev({ display: { ...(device.display ?? {}), mode: v === 'panel' ? 'panel' : 'block', ...(v !== 'panel' ? { flipped: v === 'block-flipped' || undefined } : {}) } });
+              }}
+              title="Flipping swaps which side the ports are drawn on. Cables stay plugged into the same ports."
+            >
               <option value="block">Block (inputs left, outputs right)</option>
+              <option value="block-flipped">Block, flipped (outputs left, inputs right)</option>
               <option value="panel">Panel (real port layout)</option>
             </select>
           </Field>
@@ -840,9 +848,25 @@ function MultiInspector({ project, devices, cables }: { project: Project; device
             </select>
           </Field>
           <Field label="Drawing">
-            <select value="" onChange={(e) => update((p) => devices.forEach((id) => (p.devices[id].display = { ...(p.devices[id].display ?? {}), mode: e.target.value as 'block' | 'panel' })))}>
+            <select
+              value=""
+              onChange={(e) => {
+                const v = e.target.value;
+                update((p) =>
+                  devices.forEach((id) => {
+                    const d = p.devices[id];
+                    const cur = d.display ?? {};
+                    if (v === 'panel') d.display = { ...cur, mode: 'panel' };
+                    else if (v === 'flip') d.display = { ...cur, flipped: !cur.flipped || undefined };
+                    else d.display = { ...cur, mode: 'block', flipped: v === 'block-flipped' || undefined };
+                  }),
+                );
+              }}
+            >
               <option value="">Choose…</option>
-              <option value="block">Block</option>
+              <option value="block">Block (inputs left)</option>
+              <option value="block-flipped">Block, flipped (inputs right)</option>
+              <option value="flip">Flip each one's ports</option>
               <option value="panel">Panel</option>
             </select>
           </Field>

@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
-import { AlertTriangle, Loader2, XCircle, Zap } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Loader2, XCircle, Zap } from 'lucide-react';
 import {
   connectorName, getCategory, getDevicePorts, getSignal, layoutPanelPorts, signalFamily, type PanelFace, type ResolvedPort, type SignalFamily,
 } from '@signalforge/core';
@@ -74,7 +74,8 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected }: NodeP
     [layoutKey], // everything the layout depends on is in the key
   );
 
-  const portSig = visible.map((p) => p.id).join(',') + mode + face + W;
+  const flipped = !!device?.display?.flipped;
+  const portSig = visible.map((p) => p.id).join(',') + mode + face + W + (flipped ? 'F' : '');
   useEffect(() => updateInternals(id), [portSig, id, updateInternals]);
 
   const commitWidth = (w: number) => {
@@ -227,6 +228,13 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected }: NodeP
 
   const inputs = visible.filter((p) => p.direction === 'in');
   const outputs = visible.filter((p) => p.direction !== 'in');
+  // Flipped: outputs on the left, inputs on the right. Handles keep their port ids, so cables stay plugged in and just reroute.
+  const [leftPorts, rightPorts] = flipped ? [outputs, inputs] : [inputs, outputs];
+  const flip = () =>
+    useStore.getState().update((p) => {
+      const d = p.devices[device.id];
+      if (d) d.display = { ...(d.display ?? {}), flipped: !d.display?.flipped || undefined };
+    });
   const hidden = allPorts.length - visible.length;
   const pw = model?.power;
   return (
@@ -234,12 +242,12 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected }: NodeP
       {header}
       <div className="dn-ports">
         <div className="dn-col">
-          {inputs.map((p) => (
+          {leftPorts.map((p) => (
             <PortRow key={p.id} p={p} side="left" used={data.connected[p.id] ?? 0} issue={data.portIssues[p.id]} label={device.portLabels?.[p.id]} />
           ))}
         </div>
         <div className="dn-col">
-          {outputs.map((p) => (
+          {rightPorts.map((p) => (
             <PortRow key={p.id} p={p} side="right" used={data.connected[p.id] ?? 0} issue={data.portIssues[p.id]} label={device.portLabels?.[p.id]} />
           ))}
         </div>
@@ -252,6 +260,11 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected }: NodeP
           </span>
         ) : null}
         {hidden > 0 && <span className="muted">+{hidden} hidden</span>}
+        {selected && (
+          <button className="dn-flip nodrag" onClick={flip} title={flipped ? 'Put inputs back on the left and outputs on the right (cables stay plugged in)' : 'Swap the port sides: outputs on the left, inputs on the right (cables stay plugged in)'}>
+            <ArrowLeftRight size={11} /> Flip ports
+          </button>
+        )}
       </div>
     </div>
   );
@@ -263,7 +276,7 @@ export type ZoneNodeType = Node<ZoneNodeData, 'zone'>;
 export const ZoneNode = memo(function ZoneNode({ data }: NodeProps<ZoneNodeType>) {
   return (
     <div className="zone-frame" style={{ borderColor: data.color, background: `${data.color}10` }}>
-      <span className="zone-label" style={{ background: data.color }}>
+      <span className="zone-label" style={{ background: data.color }} title="Drag to move everything in this zone">
         {data.name} · {data.count}
       </span>
     </div>

@@ -250,7 +250,7 @@ function Canvas() {
       const pad = 28;
       const width = x2 - x1 + pad * 2;
       const height = y2 - y1 + pad * 2 + 18;
-      out.push({ id: `zone:${z.id}`, type: 'zone', position: { x: x1 - pad, y: y1 - pad - 18 }, width, height, style: { width, height }, data: { name: z.name, color: z.color, count: members.length }, selectable: false, draggable: false, focusable: false, zIndex: -1 });
+      out.push({ id: `zone:${z.id}`, type: 'zone', position: { x: x1 - pad, y: y1 - pad - 18 }, width, height, style: { width, height }, data: { name: z.name, color: z.color, count: members.length }, selectable: false, draggable: true, dragHandle: '.zone-label', focusable: false, zIndex: -1 });
     }
     return out;
   }, [nodes, project.zones, project.devices, showZones]);
@@ -471,8 +471,36 @@ function Canvas() {
     return { x: n.position.x + s.w / 2, y: n.position.y + s.h / 2 };
   };
 
+  /** Dragging a zone by its name tag moves everything in it: its devices and any free plugs lying inside its frame. */
+  const zoneDrag = useRef<{ start: XY; members: Map<string, XY> } | undefined>(undefined);
+  const onNodeDragStart = useCallback((_: unknown, node: Node) => {
+    if (node.type !== 'zone') return;
+    const zoneId = node.id.slice(5);
+    const w = node.width ?? 0, h = node.height ?? 0;
+    const p = useStore.getState().project;
+    const members = new Map<string, XY>();
+    for (const n of rf.getNodes()) {
+      if (n.type === 'device' && p?.devices[n.id]?.zoneId === zoneId) members.set(n.id, { ...n.position });
+      else if (n.type === 'end') {
+        const c = centerOf(n);
+        if (c.x > node.position.x && c.x < node.position.x + w && c.y > node.position.y && c.y < node.position.y + h) members.set(n.id, { ...n.position });
+      }
+    }
+    zoneDrag.current = { start: { ...node.position }, members };
+  }, [rf]);
+
   const onNodeDrag = useCallback(
     (_: unknown, node: Node, dragged: Node[]) => {
+      const zd = zoneDrag.current;
+      if (node.type === 'zone') {
+        if (!zd) return;
+        const dx = node.position.x - zd.start.x, dy = node.position.y - zd.start.y;
+        setNodes((nds) => nds.map((n) => {
+          const s0 = zd.members.get(n.id);
+          return s0 ? { ...n, position: { x: s0.x + dx, y: s0.y + dy } } : n;
+        }));
+        return;
+      }
       // Only a single free plug dragged on its own can be plugged in by dropping it.
       if (node.type !== 'end' || (node.data as CableEndNodeData).joint || dragged.length > 1) {
         if (snapRef.current) {
@@ -491,6 +519,24 @@ function Canvas() {
 
   const onNodeDragStop = useCallback(
     (_: unknown, node: Node, dragged: Node[]) => {
+      if (node.type === 'zone') {
+        const zd = zoneDrag.current;
+        zoneDrag.current = undefined;
+        if (!zd) return;
+        const dx = Math.round(node.position.x - zd.start.x), dy = Math.round(node.position.y - zd.start.y);
+        if (!dx && !dy) return;
+        update((p) => {
+          for (const [id, s0] of zd.members) {
+            if (p.devices[id]) p.devices[id].position = { x: Math.round(s0.x + dx), y: Math.round(s0.y + dy) };
+            else if (id.startsWith('end:') || id.startsWith('joint:')) {
+              const ref = refsOfNode(id)[0];
+              const size = id.startsWith('joint:') ? JOINT_SIZE : END_SIZE;
+              moveLooseEnd(p, ref.cableId, ref.end, { x: s0.x + dx + size.w / 2, y: s0.y + dy + size.h / 2 });
+            }
+          }
+        });
+        return;
+      }
       const snap = snapRef.current;
       snapRef.current = undefined;
       setSnapNode(undefined);
@@ -680,6 +726,7 @@ function Canvas() {
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeDrag={onNodeDrag}
+        onNodeDragStart={onNodeDragStart}
         onNodeDragStop={onNodeDragStop}
         onConnectEnd={onConnectEnd}
         // React Flow only shows the drag handles on a cable's ends when onReconnect is set; onReconnectEnd does the work.
